@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+    color-scheme: light;
+    overscroll-behavior: none;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: 'PingFang SC', 'Apple SD Gothic Neo', 'Malgun Gothic',
+      'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+    padding-top: env(safe-area-inset-top, 0px);
+    transition: background-color 0.2s ease, color 0.2s ease;
+    overscroll-behavior: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  .font-kr,
+  .select-text {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
+/* Elevated contrast & subtle depth in Dark Mode */
+html.dark .shadow-card {
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.36);
+}
+html.dark .shadow-cardHover {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+}
+html.dark .shadow-nav {
+  box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* Sleek dark scrollbar */
+html.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+html.dark ::-webkit-scrollbar-track {
+  background: #111418;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #2b333e;
+  border-radius: 9999px;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #3d4857;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* Touch-friendly targets on tablets / phones (Lenovo Legion Y700 etc.) */
+@media (pointer: coarse) {
+  button,
+  select,
+  input[type='time'] {
+    touch-action: manipulation;
+  }
+}
+
+/* Short landscape tablets (e.g. Y700 landscape ≈ 1200×760 CSS px): tighten vertical rhythm */
+@media (min-width: 768px) and (max-height: 820px) {
+  main .space-y-4 > * + * {
+    margin-top: 0.75rem;
+  }
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-card {
+  animation: fadeSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pulseWave {
+  0%, 100% {
+    transform: scaleY(0.5);
+  }
+  50% {
+    transform: scaleY(1.2);
+  }
+}
+
+.wave-bar {
+  animation: pulseWave 0.7s ease-in-out infinite;
+}
