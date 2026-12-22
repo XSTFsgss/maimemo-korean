@@ -1,0 +1,16 @@
+{
+  "name": "墨墨韩语 · 抗遗忘背单词",
+  "short_name": "墨墨韩语",
+  "description": "墨墨背单词风格韩语抗遗忘学习网站，内置580高频词库与每日4个B站韩语跟读视频",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F4F6F8",
+  "theme_color": "#16B586",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%2316B586'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='104' font-weight='700' font-family='sans-serif'%3E%ED%95%9C%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

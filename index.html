@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#16B586" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="墨墨韩语" />
+    <title>墨墨韩语 · 抗遗忘背单词 & 沉浸式视频听读</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2316B586'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='34' font-weight='700' font-family='sans-serif'%3E%ED%95%9C%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="manifest" href="./manifest.json" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('momo_korean_state_v1');
+          var theme = raw ? JSON.parse(raw)?.settings?.theme : 'light';
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = theme === 'dark' || (theme === 'system' && prefersDark);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#111418' : '#16B586');
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-I2cQivWI.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-D-qLexUy.css">
+  </head>
+  <body class="bg-[#F4F6F8] text-[#1F2329] antialiased selection:bg-momo-100 selection:text-momo-800 dark:bg-[#111418] dark:text-[#E8ECF2]">
+    <div id="root"></div>
+  </body>
+</html>
