@@ -21,6 +21,7 @@ export interface DailySentenceItem {
   note: string;
   keyWords?: string[];
   isUserExample?: boolean;
+  isCustom?: boolean;
 }
 
 export const SENTENCE_LEVEL_META: Record<

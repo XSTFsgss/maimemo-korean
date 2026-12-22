@@ -5,7 +5,7 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { TextToSpeech, QueueStrategy } from '@capacitor-community/text-to-speech';
 
-export const NATIVE_APP_VERSION = '1.0.0';
+export const NATIVE_APP_VERSION = '1.1.0';
 export const GITHUB_RELEASE_URL =
   'https://github.com/XSTFsgss/maimemo-korean/releases/latest';
 

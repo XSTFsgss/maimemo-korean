@@ -11,6 +11,7 @@ import {
   Shuffle,
   Sparkles,
   Square,
+  Trash2,
   Volume2,
 } from 'lucide-react';
 import {
@@ -26,7 +27,7 @@ import { speakKorean } from '../utils/tts';
 
 export type SentencesSubTab = 'today' | 'bank';
 type RevealMode = 'both' | 'hideZh' | 'hideKr';
-type StatusFilter = 'all' | 'user' | 'undone' | 'done' | 'bookmarked';
+type StatusFilter = 'all' | 'user' | 'custom' | 'undone' | 'done' | 'bookmarked';
 
 interface SentencesPageProps {
   store: LearningStore;
@@ -43,12 +44,14 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
 }) => {
   const {
     state,
+    allDailySentences,
     todayStats,
     vocabMap,
     hardSet,
     masteredSet,
     toggleSentenceDone,
     toggleSentenceBookmark,
+    deleteCustomSentence,
     refreshDailySentences,
     addToHard,
     showToast,
@@ -188,10 +191,11 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
 
   const filteredBank = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return ALL_DAILY_SENTENCES.filter((s) => {
+    return allDailySentences.filter((s) => {
       if (levelFilter !== 'all' && s.level !== levelFilter) return false;
       if (topicFilter !== 'all' && s.topic !== topicFilter) return false;
       if (statusFilter === 'user' && !s.isUserExample) return false;
+      if (statusFilter === 'custom' && !s.isCustom) return false;
       if (statusFilter === 'undone' && doneSet.has(s.id)) return false;
       if (statusFilter === 'done' && !doneSet.has(s.id)) return false;
       if (statusFilter === 'bookmarked' && !bookmarkSet.has(s.id)) return false;
@@ -201,7 +205,7 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
       }
       return true;
     });
-  }, [search, levelFilter, topicFilter, statusFilter, doneSet, bookmarkSet]);
+  }, [allDailySentences, search, levelFilter, topicFilter, statusFilter, doneSet, bookmarkSet]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -209,9 +213,9 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
 
   const levelCounts = useMemo(() => {
     const counts = { TOPIK1: 0, TOPIK2_3: 0, TOPIK2_4: 0 };
-    for (const s of ALL_DAILY_SENTENCES) counts[s.level] += 1;
+    for (const s of allDailySentences) counts[s.level] += 1;
     return counts;
-  }, []);
+  }, [allDailySentences]);
 
   const renderSentenceCard = (item: DailySentenceItem, indexBadge?: string) => {
     const isDone = doneSet.has(item.id);
@@ -254,9 +258,28 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
                 你的原句
               </span>
             )}
+            {item.isCustom && (
+              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 border border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800">
+                讲义收藏
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1">
+            {item.isCustom && (
+              <button
+                type="button"
+                onClick={() => {
+                  deleteCustomSentence(item.id);
+                  showToast('已删除该收藏短句');
+                }}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#F4F6F8] text-[#8F959E] transition hover:bg-rose-50 hover:text-rose-500 dark:bg-[#14181D] dark:hover:bg-rose-950/40"
+                title="删除此收藏短句"
+                aria-label="删除此收藏短句"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleSpeak(item, 0.72)}
@@ -421,8 +444,9 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
             每日韩语短句精读
           </h1>
           <p className="text-xs text-[#8F959E]">
-            共 {ALL_DAILY_SENTENCES.length} 句梯度地道语料（初级 {levelCounts.TOPIK1} · 3级{' '}
-            {levelCounts.TOPIK2_3} · 4级 {levelCounts.TOPIK2_4}）· 每天随机推送 {dailyTarget} 句
+            内置 {ALL_DAILY_SENTENCES.length} 句梯度语料
+            {state.customSentences.length > 0 ? ` + 讲义收藏 ${state.customSentences.length} 句` : ''}
+            （初级 {levelCounts.TOPIK1} · 3级 {levelCounts.TOPIK2_3} · 4级 {levelCounts.TOPIK2_4}）· 每天随机推送 {dailyTarget} 句
           </p>
         </div>
 
@@ -448,7 +472,7 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
                 : 'text-[#646A73] hover:text-[#1F2329] dark:text-[#9AA3AE]'
             }`}
           >
-            全部短句库 ({ALL_DAILY_SENTENCES.length})
+            全部短句库 ({allDailySentences.length})
           </button>
         </div>
       </div>
@@ -467,7 +491,7 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
                   {dailyDoneCount} / {dailyTarget}
                 </span>
                 <span className="text-[11px] text-[#8F959E]">
-                  累计已学 {state.sentenceDone.length}/{ALL_DAILY_SENTENCES.length}
+                  累计已学 {state.sentenceDone.length}/{allDailySentences.length}
                 </span>
               </div>
 
@@ -666,7 +690,7 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'all', label: `全等级 (${ALL_DAILY_SENTENCES.length})` },
+                  { id: 'all', label: `全等级 (${allDailySentences.length})` },
                   { id: 'TOPIK1', label: `初级 (${levelCounts.TOPIK1})` },
                   { id: 'TOPIK2_3', label: `3级 (${levelCounts.TOPIK2_3})` },
                   { id: 'TOPIK2_4', label: `4级 (${levelCounts.TOPIK2_4})` },
@@ -692,6 +716,9 @@ export const SentencesPage: React.FC<SentencesPageProps> = ({
                 [
                   { id: 'all', label: '全部状态' },
                   { id: 'user', label: '你的30条原句' },
+                  ...(state.customSentences.length > 0
+                    ? [{ id: 'custom' as const, label: `讲义收藏 (${state.customSentences.length})` }]
+                    : []),
                   { id: 'undone', label: '未打卡' },
                   { id: 'done', label: `已打卡 (${state.sentenceDone.length})` },
                   { id: 'bookmarked', label: `已收藏 (${state.sentenceBookmarked.length})` },

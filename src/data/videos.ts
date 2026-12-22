@@ -989,9 +989,9 @@ export const VIDEO_COLLECTIONS: string[] = [
 ];
 
 export function getBiliEmbedUrl(bvid: string, autoplay = false): string {
-  return `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
+  return `https://player.bilibili.com/player.html?isOutside=true&bvid=${encodeURIComponent(
     bvid
-  )}&page=1&high_quality=1&danmaku=0&autoplay=${autoplay ? 1 : 0}`;
+  )}&p=1&high_quality=1&danmaku=0&autoplay=${autoplay ? 1 : 0}`;
 }
 
 export function getBiliWebUrl(bvid: string): string {

@@ -72,6 +72,11 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
   const {
     state,
     allVocab,
+    builtinVocabCount,
+    builtinBaseCount,
+    builtinTopik4Count,
+    customVocabCount,
+    allDailySentences,
     todayStats,
     updateSettings,
     toggleSentenceDone,
@@ -84,8 +89,6 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
   const [speakingSentenceId, setSpeakingSentenceId] = useState<string | null>(null);
 
   const totalVocab = allVocab.length;
-  const topik4Count = allVocab.filter((w) => w.level === 'TOPIK4').length;
-  const baseCount = totalVocab - topik4Count;
   const masteredCount = state.mastered.length;
   const hardCount = state.hard.length;
   const learningCount = Math.max(
@@ -97,10 +100,12 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
   const studiedPctRaw = totalVocab > 0 ? (studiedCount / totalVocab) * 100 : 0;
   const studiedPctLabel =
     studiedCount === 0
-      ? '0%'
-      : studiedPctRaw < 1
-      ? `${studiedPctRaw.toFixed(1)}%`
-      : `${Math.round(studiedPctRaw)}%`;
+      ? '0.0%'
+      : studiedPctRaw < 0.1
+      ? '<0.1%'
+      : studiedCount < totalVocab && studiedPctRaw >= 99.95
+      ? '99.9%'
+      : `${studiedPctRaw.toFixed(1)}%`;
 
   const todayPct =
     todayStats.totalPlanned > 0
@@ -144,9 +149,9 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
   const handleTrackChange = (track: VocabTrack) => {
     updateSettings({ vocabTrack: track });
     const names: Record<VocabTrack, string> = {
-      all: `全部词库（基础 + TOPIK 4，共 ${totalVocab.toLocaleString()} 词）`,
-      base: `核心基础词库（${baseCount.toLocaleString()} 词）`,
-      topik4: `TOPIK 4 专攻词库（${topik4Count.toLocaleString()} 词）`,
+      all: `全部词库（内置 ${builtinVocabCount.toLocaleString()} 词${customVocabCount > 0 ? ` + 自建 ${customVocabCount} 词` : ''}）`,
+      base: `核心基础词库（${builtinBaseCount.toLocaleString()} 词）`,
+      topik4: `TOPIK 4 专攻词库（${builtinTopik4Count.toLocaleString()} 词）`,
     };
     showToast(`已切换每日新词来源：${names[track]}`);
   };
@@ -230,7 +235,7 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
                 {(
                   [
                     { id: 'all', label: '全部' },
-                    { id: 'base', label: `基础 ${baseCount}` },
+                    { id: 'base', label: `基础 ${builtinBaseCount}` },
                     { id: 'topik4', label: `TOPIK4` },
                   ] as { id: VocabTrack; label: string }[]
                 ).map((t) => (
@@ -352,7 +357,7 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
                 className="flex items-center justify-center gap-1 rounded-xl border border-[#E5E9EF] bg-[#FAFBFD] py-2.5 px-2 text-xs font-medium text-[#374151] transition hover:border-momo-300 hover:text-momo-600 disabled:opacity-45 dark:border-[#2A323D] dark:bg-[#15191F] dark:text-[#CBD5E1]"
               >
                 <BookOpen className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                <span className="truncate">生词 ({hardCount})</span>
+                <span className="truncate">错题 ({hardCount})</span>
               </button>
 
               <button
@@ -387,7 +392,8 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
                     今日随机 {state.settings.dailySentenceTarget} 句 · 短句精读
                   </h2>
                   <p className="text-[11px] text-[#8F959E]">
-                    语料库共 {ALL_DAILY_SENTENCES.length} 句 · 今日已打卡 {todayStats.sentencesDoneToday}/{state.settings.dailySentenceTarget}
+                    语料库内置 {ALL_DAILY_SENTENCES.length} 句
+                    {state.customSentences.length > 0 ? ` + 收藏 ${state.customSentences.length} 句` : ''} · 今日已打卡 {todayStats.sentencesDoneToday}/{state.settings.dailySentenceTarget}
                   </p>
                 </div>
               </div>
@@ -539,7 +545,7 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
                 onClick={() => onOpenSentences('bank')}
                 className="flex items-center justify-center gap-1 rounded-xl border border-[#DCE1E8] bg-[#FAFBFD] py-2 text-xs font-semibold text-[#374151] transition hover:border-momo-400 hover:text-momo-600 dark:border-[#2C3540] dark:bg-[#14181D] dark:text-[#CBD5E1]"
               >
-                浏览全部 {ALL_DAILY_SENTENCES.length} 句
+                浏览全部 {allDailySentences.length} 句
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -547,16 +553,17 @@ export const ReviewHome: React.FC<ReviewHomeProps> = ({
 
           {/* Total Wordbook Progress Card */}
           <div className="rounded-2xl bg-white p-4 shadow-card border border-[#ECEFF2] dark:bg-[#1B2026] dark:border-[#28303A]">
-            <div className="flex items-center justify-between mb-3">
-              <div>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="min-w-0">
                 <h3 className="text-sm font-bold text-[#1F2329] dark:text-white">
                   总词库进度 · 核心基础 + TOPIK 4
                 </h3>
                 <p className="text-[11px] text-[#8F959E]">
-                  共 {totalVocab.toLocaleString()} 词（全部含例句与音变标注）
+                  内置 {builtinVocabCount.toLocaleString()} 词（基础 {builtinBaseCount} + TOPIK 4 {builtinTopik4Count}）
+                  {customVocabCount > 0 ? ` · 自建 ${customVocabCount} 词` : ''}
                 </p>
               </div>
-              <span className="text-xs font-bold tabular-nums text-momo-600 dark:text-momo-400">
+              <span className="shrink-0 text-xs font-bold tabular-nums text-momo-600 dark:text-momo-400">
                 已学 {studiedCount} 词（{studiedPctLabel}）
               </span>
             </div>

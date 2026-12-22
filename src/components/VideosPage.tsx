@@ -35,7 +35,7 @@ import {
   COURSE_CHAPTERS,
   CourseLessonVideo,
 } from '../data/courseChapters';
-import { LearningStore, VideoStrategy } from '../store/useLearningStore';
+import { LearningStore, VideoStrategy, VideoSubtitleMode } from '../store/useLearningStore';
 import { speakKorean } from '../utils/tts';
 import {
   findReplacementVideo,
@@ -82,6 +82,8 @@ export const VideosPage: React.FC<VideosPageProps> = ({
     restoreVideoAlive,
     applyVideoAuditResults,
     addCustomBiliVideo,
+    setVideoResumeSec,
+    updateSettings,
     addCustomWord,
     showToast,
   } = store;
@@ -105,9 +107,9 @@ export const VideosPage: React.FC<VideosPageProps> = ({
     onSubTabChange?.(next);
   };
 
-  // Bilibili state + Liveness Patrol state (Requirement 5)
+  // Bilibili state: default to high-res cover direct-launch to avoid Bilibili embed copyright/403 black screens!
   const [activeVideo, setActiveVideo] = useState<BiliVideo | null>(initialVideo || null);
-  const [biliPreviewOnly, setBiliPreviewOnly] = useState<boolean>(false);
+  const [biliPreviewOnly, setBiliPreviewOnly] = useState<boolean>(true);
   const [iframeLoaded, setIframeLoaded] = useState<boolean>(false);
   const [iframeSlow, setIframeSlow] = useState<boolean>(false);
   const [patrolling, setPatrolling] = useState<boolean>(false);
@@ -134,8 +136,9 @@ export const VideosPage: React.FC<VideosPageProps> = ({
   const [selectedChapter, setSelectedChapter] = useState<number>(0);
   const [courseKindFilter, setCourseKindFilter] = useState<'all' | 'vocab' | 'grammar'>('all');
   const [courseQuery, setCourseQuery] = useState('');
-  const [courseRate, setCourseRate] = useState<number>(1.0);
+  const [courseResumedFrom, setCourseResumedFrom] = useState<number | null>(null);
   const courseVideoRef = useRef<HTMLVideoElement>(null);
+  const lastCourseSaveRef = useRef<number>(0);
 
   // Daily 50 MP4 state
   const [activeHwVideo, setActiveHwVideo] = useState<HomeworkVideo | null>(
@@ -145,8 +148,26 @@ export const VideosPage: React.FC<VideosPageProps> = ({
   const [hwSeries, setHwSeries] = useState<'all' | 'upper' | 'lower'>('all');
   const [hwWatchFilter, setHwWatchFilter] = useState<'all' | 'unwatched' | 'watched'>('all');
   const [hwQuery, setHwQuery] = useState('');
-  const [playbackRate, setPlaybackRate] = useState<number>(1.0);
+  const [hwResumedFrom, setHwResumedFrom] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const lastHwSaveRef = useRef<number>(0);
+
+  // Persisted playback speed & subtitle preference shared across episodes & sessions
+  const savedPlaybackRate = state.settings.videoPlaybackRate || 1.0;
+  const subtitleMode: VideoSubtitleMode = state.settings.videoSubtitleMode || 'both';
+  const setPersistedRate = (r: number) => {
+    updateSettings({ videoPlaybackRate: r });
+    if (videoRef.current) videoRef.current.playbackRate = r;
+    if (courseVideoRef.current) courseVideoRef.current.playbackRate = r;
+  };
+  const setSubtitleMode = (m: VideoSubtitleMode) => {
+    updateSettings({ videoSubtitleMode: m });
+  };
+  const formatTimestamp = (sec: number): string => {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   // Quick vocab capture while watching video
   const [newKr, setNewKr] = useState('');
@@ -181,13 +202,17 @@ export const VideosPage: React.FC<VideosPageProps> = ({
 
   useEffect(() => {
     setHwVideoError(false);
-    if (videoRef.current) videoRef.current.playbackRate = playbackRate;
-  }, [playbackRate, activeHwVideo]);
+    setHwResumedFrom(null);
+    lastHwSaveRef.current = 0;
+    if (videoRef.current) videoRef.current.playbackRate = savedPlaybackRate;
+  }, [savedPlaybackRate, activeHwVideo]);
 
   useEffect(() => {
     setCourseVideoError(false);
-    if (courseVideoRef.current) courseVideoRef.current.playbackRate = courseRate;
-  }, [courseRate, activeCourse]);
+    setCourseResumedFrom(null);
+    lastCourseSaveRef.current = 0;
+    if (courseVideoRef.current) courseVideoRef.current.playbackRate = savedPlaybackRate;
+  }, [savedPlaybackRate, activeCourse]);
 
   // Watchdog timer for embedded Bilibili iframe (flags slow/blocked loads after 6.5s)
   useEffect(() => {
@@ -365,10 +390,12 @@ export const VideosPage: React.FC<VideosPageProps> = ({
         setActiveVideo(replacement);
       }
       if (res.deadBvids.length === 0) {
-        showToast(`全库巡检完成：${res.checkedCount} 个 B站 BV 全部在线可用 ✓`);
+        showToast(
+          `链接检测完成：${res.checkedCount} 个 B站稿件链接均可达（站内嵌入受B站外链限制，推荐一键直达原站/App）`
+        );
       } else {
         showToast(
-          `巡检完成：发现 ${res.deadBvids.length} 个异常 BV，已自动下线并替换推荐源`
+          `检测完成：发现 ${res.deadBvids.length} 个失效稿件，已自动下线并移出今日计划`
         );
       }
     } finally {
@@ -563,8 +590,26 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                         controls
                         playsInline
                         preload="metadata"
+                        onLoadedMetadata={(e) => {
+                          const el = e.currentTarget;
+                          el.playbackRate = savedPlaybackRate;
+                          const saved = state.videoResumeSec[`course:${activeCourse.id}`] || 0;
+                          if (saved > 5 && el.duration && saved < el.duration - 3) {
+                            el.currentTime = saved;
+                            setCourseResumedFrom(saved);
+                          }
+                        }}
+                        onTimeUpdate={(e) => {
+                          const cur = e.currentTarget.currentTime;
+                          if (Math.abs(cur - lastCourseSaveRef.current) >= 3) {
+                            lastCourseSaveRef.current = cur;
+                            setVideoResumeSec(`course:${activeCourse.id}`, cur);
+                          }
+                        }}
                         onError={() => setCourseVideoError(true)}
                         onEnded={() => {
+                          setVideoResumeSec(`course:${activeCourse.id}`, 0);
+                          setCourseResumedFrom(null);
                           toggleCourseVideoCompleted(activeCourse.id, true);
                           showToast(`已学完「${activeCourse.chapterTitle} · ${activeCourse.title}」并自动打卡！`);
                         }}
@@ -572,20 +617,41 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                       />
                     )}
                   </div>
+                  {/* Course Caption / Resume Info Bar */}
+                  {subtitleMode !== 'off' && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#161B20] px-3.5 py-2 text-xs text-white/90 border-t border-white/10">
+                      <span className="truncate">
+                        <strong className="text-momo-400">{activeCourse.kind}</strong> · {activeCourse.chapterTitle} · {activeCourse.title}
+                      </span>
+                      {courseResumedFrom && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (courseVideoRef.current) courseVideoRef.current.currentTime = 0;
+                            setVideoResumeSec(`course:${activeCourse.id}`, 0);
+                            setCourseResumedFrom(null);
+                          }}
+                          className="shrink-0 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-momo-300 hover:bg-white/20"
+                        >
+                          已从 {formatTimestamp(courseResumedFrom)} 续播 · 从头看
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="lg:col-span-5 p-4 space-y-3 flex flex-col justify-between">
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1 text-xs">
-                        <span className="text-[#8F959E]">倍速：</span>
+                        <span className="text-[#8F959E]">倍速(记忆)：</span>
                         {[0.75, 1.0, 1.25, 1.5, 2.0].map((r) => (
                           <button
                             key={r}
                             type="button"
-                            onClick={() => setCourseRate(r)}
+                            onClick={() => setPersistedRate(r)}
                             className={`rounded-lg px-2 py-1 text-xs font-semibold transition ${
-                              courseRate === r
+                              savedPlaybackRate === r
                                 ? 'bg-momo-500 text-white'
                                 : 'bg-[#F2F4F7] text-[#646A73] dark:bg-[#252C36] dark:text-[#9AA3AE]'
                             }`}
@@ -594,9 +660,17 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                           </button>
                         ))}
                       </div>
-                      <span className="text-xs text-[#8F959E] tabular-nums">
-                        {activeCourse.duration} · {(activeCourse.sizeBytes / 1048576).toFixed(1)} MB
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSubtitleMode(subtitleMode === 'off' ? 'both' : 'off')}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                          subtitleMode !== 'off'
+                            ? 'bg-momo-50 text-momo-700 dark:bg-momo-900/40 dark:text-momo-300'
+                            : 'bg-[#F2F4F7] text-[#8F959E] dark:bg-[#252C36]'
+                        }`}
+                      >
+                        字幕条：{subtitleMode !== 'off' ? '开' : '关'}
+                      </button>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -923,8 +997,26 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                         controls
                         playsInline
                         preload="metadata"
+                        onLoadedMetadata={(e) => {
+                          const el = e.currentTarget;
+                          el.playbackRate = savedPlaybackRate;
+                          const saved = state.videoResumeSec[`hw:${activeHwVideo.id}`] || 0;
+                          if (saved > 5 && el.duration && saved < el.duration - 3) {
+                            el.currentTime = saved;
+                            setHwResumedFrom(saved);
+                          }
+                        }}
+                        onTimeUpdate={(e) => {
+                          const cur = e.currentTarget.currentTime;
+                          if (Math.abs(cur - lastHwSaveRef.current) >= 3) {
+                            lastHwSaveRef.current = cur;
+                            setVideoResumeSec(`hw:${activeHwVideo.id}`, cur);
+                          }
+                        }}
                         onError={() => setHwVideoError(true)}
                         onEnded={() => {
+                          setVideoResumeSec(`hw:${activeHwVideo.id}`, 0);
+                          setHwResumedFrom(null);
                           toggleHwVideoCompleted(activeHwVideo.id, true);
                           showToast(`已学完「${activeHwVideo.title}」并自动打卡！`);
                         }}
@@ -932,21 +1024,55 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                       />
                     )}
                   </div>
+                  {/* Live Subtitle Strip (双语 / 仅韩语 / 隐藏) + Resume indicator */}
+                  {(subtitleMode !== 'off' || hwResumedFrom) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#161B20] px-3.5 py-2.5 text-white border-t border-white/10">
+                      {subtitleMode !== 'off' ? (
+                        <div className="min-w-0">
+                          <div className="font-kr text-sm font-bold text-white leading-snug">
+                            {activeHwVideo.krSentence}
+                          </div>
+                          {subtitleMode === 'both' && (
+                            <div className="text-[11px] text-white/75 mt-0.5">
+                              {activeHwVideo.topic}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-white/70">字幕已隐藏（盲听模式）</span>
+                      )}
+                      {hwResumedFrom && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (videoRef.current) videoRef.current.currentTime = 0;
+                            setVideoResumeSec(`hw:${activeHwVideo.id}`, 0);
+                            setHwResumedFrom(null);
+                          }}
+                          className="shrink-0 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-momo-300 hover:bg-white/20"
+                        >
+                          已从 {formatTimestamp(hwResumedFrom)} 续播 · 重看
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="lg:col-span-5 p-4 space-y-3">
-                  {/* Core Korean Sentence Banner with TTS */}
+                  {/* Core Korean Sentence Banner with TTS (respects subtitle mode) */}
                   <div className="flex items-center justify-between gap-2 rounded-xl bg-momo-50/70 border border-momo-100 px-3.5 py-2.5 dark:bg-momo-950/30 dark:border-momo-900/50">
                     <div className="min-w-0">
                       <div className="text-[10px] font-semibold text-momo-700 dark:text-momo-300">
                         本课核心韩语原句
                       </div>
                       <div className="font-kr text-base font-bold text-[#1F2329] dark:text-white">
-                        {activeHwVideo.krSentence}
+                        {subtitleMode === 'off' ? '（盲听隐藏中，点击下方字幕开关可显示）' : activeHwVideo.krSentence}
                       </div>
-                      <div className="text-xs text-[#646A73] dark:text-[#9AA3AE]">
-                        {activeHwVideo.topic}
-                      </div>
+                      {subtitleMode === 'both' && (
+                        <div className="text-xs text-[#646A73] dark:text-[#9AA3AE]">
+                          {activeHwVideo.topic}
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -965,14 +1091,14 @@ export const VideosPage: React.FC<VideosPageProps> = ({
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1 text-xs">
-                      <span className="text-[#8F959E]">倍速：</span>
-                      {[0.75, 1.0, 1.25, 1.5].map((r) => (
+                      <span className="text-[#8F959E]">倍速(记忆)：</span>
+                      {[0.75, 1.0, 1.25, 1.5, 2.0].map((r) => (
                         <button
                           key={r}
                           type="button"
-                          onClick={() => setPlaybackRate(r)}
+                          onClick={() => setPersistedRate(r)}
                           className={`rounded-lg px-2 py-1 text-xs font-semibold transition ${
-                            playbackRate === r
+                            savedPlaybackRate === r
                               ? 'bg-momo-500 text-white'
                               : 'bg-[#F2F4F7] text-[#646A73] dark:bg-[#252C36] dark:text-[#9AA3AE]'
                           }`}
@@ -981,9 +1107,28 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                         </button>
                       ))}
                     </div>
-                    <span className="text-xs text-[#8F959E] tabular-nums">
-                      {activeHwVideo.duration} · {(activeHwVideo.sizeBytes / 1048576).toFixed(1)} MB
-                    </span>
+                    <div className="flex items-center gap-1 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#14181D]">
+                      {(
+                        [
+                          { id: 'both', label: '双语字幕' },
+                          { id: 'kr', label: '仅韩语' },
+                          { id: 'off', label: '盲听' },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setSubtitleMode(m.id)}
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
+                            subtitleMode === m.id
+                              ? 'bg-white text-momo-600 shadow-sm dark:bg-[#232A34] dark:text-momo-400'
+                              : 'text-[#646A73] dark:text-[#9AA3AE]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1239,9 +1384,9 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                 </span>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#1F2329] dark:text-white">
-                    <span>视频源失效巡检</span>
+                    <span>B站稿件链接检测</span>
                     <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                      在线 {aliveBiliVideos.length} 集
+                      链接有效 {aliveBiliVideos.length} 集
                     </span>
                     {deadBiliVideos.length > 0 && (
                       <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-600 dark:bg-rose-950/40 dark:text-rose-300">
@@ -1250,7 +1395,7 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                     )}
                   </div>
                   <div className="text-[11px] text-[#8F959E]">
-                    已同步艺率 2026年12月最新 2 期更新 · 最近巡检：{state.lastVideoAuditAt || `${VIDEO_LAST_VERIFIED_AT} (全库验活)`}
+                    仅检测稿件链接与封面可达性；B站外链嵌入受版权限制，默认采用封面直达原站/App 播放（最近检测：{state.lastVideoAuditAt || VIDEO_LAST_VERIFIED_AT}）
                   </div>
                 </div>
               </div>
@@ -1481,29 +1626,31 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                         key={activeVideo.bvid}
                         src={getBiliEmbedUrl(activeVideo.bvid, false)}
                         title={activeVideo.title}
+                        referrerPolicy="no-referrer"
                         onLoad={() => {
                           setIframeLoaded(true);
                           setIframeSlow(false);
                         }}
                         className="h-full w-full border-0"
                         allowFullScreen
-                        allow="autoplay; fullscreen"
-                        sandbox="allow-top-navigation-by-user-activation allow-same-origin allow-forms allow-scripts allow-popups"
+                        allow="autoplay; fullscreen; picture-in-picture"
                       />
                     )}
                   </div>
 
-                  {/* Black-Screen Watchdog & Instant Offline/Auto-Swap Fallback Bar */}
+                  {/* Honest Bilibili Playback & Instant Offline/Auto-Swap Fallback Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50/90 border-y border-amber-200/80 px-4 py-2.5 dark:bg-amber-950/35 dark:border-amber-900/50">
                     <div className="flex items-start gap-2 min-w-0 flex-1">
                       <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5 dark:text-amber-400" />
                       <div className="text-xs leading-snug text-amber-900 dark:text-amber-200">
                         <strong>
-                          {iframeSlow && !iframeLoaded
-                            ? '检测到嵌入播放器响应较慢，可能被拦截或稿件失效：'
-                            : '黑屏或显示「Unable to play media」？'}
-                        </strong>
-                        可直达 B站原站观看，或一键下线该源并自动切换下一集可用视频。
+                          {biliPreviewOnly
+                            ? '推荐使用封面直达 B站原站 / App 观看（避免外链版权/防盗链黑屏）'
+                            : iframeSlow && !iframeLoaded
+                            ? '站内嵌入响应较慢或被B站版权限制拦截：'
+                            : '站内嵌入提示失效或版权限制？'}
+                        </strong>{' '}
+                        如确认原站也无法观看，可一键标记不可播并从今日计划移除。
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1522,14 +1669,14 @@ export const VideosPage: React.FC<VideosPageProps> = ({
                         className="inline-flex items-center gap-1 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50 dark:border-rose-800 dark:bg-[#1B2026] dark:text-rose-300"
                       >
                         <Ban className="h-3.5 w-3.5" />
-                        失效下线并换源
+                        不可播·移出计划
                       </button>
                       <button
                         type="button"
                         onClick={() => switchSourceTab('course78')}
                         className="rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100/60 dark:border-amber-800 dark:bg-[#1B2026] dark:text-amber-200"
                       >
-                        改看系统课
+                        看站内系统课
                       </button>
                     </div>
                   </div>

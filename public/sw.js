@@ -1,4 +1,4 @@
-const CACHE_NAME = 'momo-korean-offline-v14';
+const CACHE_NAME = 'momo-korean-offline-v15';
 const CORE_ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {

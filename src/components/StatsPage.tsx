@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { ALL_GRAMMAR_LESSONS } from '../data/grammar';
 import { ALL_TOPIK_EXAMS } from '../data/topikExams';
-import { ALL_DAILY_SENTENCES } from '../data/dailySentences';
 import { ALL_COURSE_LESSONS, COURSE_CHAPTERS } from '../data/courseChapters';
 import { HOMEWORK_VIDEOS } from '../data/homeworkVideos';
 import {
@@ -27,8 +26,30 @@ const CURVE_LABELS = ['5分', '30分', '12时', '1天', '2天', '4天', '7天', 
 const EBBINGHAUS_BASE = [100, 58, 44, 34, 28, 25, 23, 21, 19];
 const MIN_RETENTION_SAMPLES = 20;
 
+function formatPct(val: number, total: number): string {
+  if (total <= 0 || val <= 0) return '0.0%';
+  const raw = (val / total) * 100;
+  if (raw < 0.1) return '<0.1%';
+  if (val < total && raw >= 99.95) return '99.9%';
+  return `${raw.toFixed(1)}%`;
+}
+
+function pctBarWidth(val: number, total: number): number {
+  if (total <= 0 || val <= 0) return 0;
+  return Math.max(1.5, Math.min(100, (val / total) * 100));
+}
+
 export const StatsPage: React.FC<StatsPageProps> = ({ store }) => {
-  const { state, allVocab, allBiliVideos, deadVideoSet, todayStats } = store;
+  const {
+    state,
+    allVocab,
+    builtinVocabCount,
+    customVocabCount,
+    allDailySentences,
+    allBiliVideos,
+    deadVideoSet,
+    todayStats,
+  } = store;
   const [activityTab, setActivityTab] = useState<'history' | 'forecast'>('history');
   const [selectedPoint, setSelectedPoint] = useState<number>(3);
 
@@ -195,9 +216,23 @@ export const StatsPage: React.FC<StatsPageProps> = ({ store }) => {
     0,
     state.done.filter((k) => !state.mastered.includes(k) && !state.hard.includes(k)).length
   );
+  const passedTotalCount = useMemo(
+    () => new Set([...state.done, ...state.mastered]).size,
+    [state.done, state.mastered]
+  );
   const untouchedCount = Math.max(
     0,
     allVocab.length - masteredCount - hardCount - consolidatingCount
+  );
+  const totalAllVideosDone =
+    todayStats.totalVideosCompleted +
+    state.courseVideosCompleted.length +
+    state.hwVideosCompleted.length;
+  const totalAllVideosCatalog =
+    aliveVideos.length + ALL_COURSE_LESSONS.length + HOMEWORK_VIDEOS.length;
+  const last7VideoCount = useMemo(
+    () => last14Days.slice(-7).reduce((sum, d) => sum + d.videoCount, 0),
+    [last14Days]
   );
 
   return (
@@ -208,7 +243,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ store }) => {
           学习统计与抗遗忘分析
         </h1>
         <p className="text-xs text-[#8F959E]">
-          真实记录你的单词、语法与听读轨迹 · 保持率仅在样本充足后启用预测模型
+          真实记录你的单词、语法与全部视频听读轨迹 · 保持率仅在样本充足后启用预测模型
         </p>
       </div>
 
@@ -223,6 +258,9 @@ export const StatsPage: React.FC<StatsPageProps> = ({ store }) => {
             {todayStats.streakDays}
             <span className="ml-1 text-xs font-normal text-[#8F959E]">天</span>
           </div>
+          <div className="mt-0.5 text-[10px] text-[#8F959E]">
+            累计活跃 {todayStats.totalStudyDays} 天
+          </div>
         </div>
 
         <div className="rounded-2xl bg-white p-3.5 shadow-card border border-[#ECEFF2] dark:border-[#28303A] dark:bg-[#1B2026]">
@@ -236,29 +274,38 @@ export const StatsPage: React.FC<StatsPageProps> = ({ store }) => {
               /{allVocab.length}
             </span>
           </div>
+          <div className="mt-0.5 text-[10px] text-[#8F959E]">
+            累计已过关 <strong className="text-[#1F2329] dark:text-white">{passedTotalCount}</strong> 词（连认 {state.settings.masteryThreshold} 次晋级）
+          </div>
         </div>
 
         <div className="rounded-2xl bg-white p-3.5 shadow-card border border-[#ECEFF2] dark:border-[#28303A] dark:bg-[#1B2026]">
           <div className="flex items-center gap-1.5 text-[11px] text-[#8F959E]">
             <Activity className="h-3.5 w-3.5 text-amber-500" />
-            生词攻坚
+            错题攻坚
           </div>
           <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#1F2329] dark:text-white">
             {hardCount}
             <span className="ml-1 text-xs font-normal text-[#8F959E]">词</span>
+          </div>
+          <div className="mt-0.5 text-[10px] text-[#8F959E]">
+            不含主动收藏的自建词
           </div>
         </div>
 
         <div className="rounded-2xl bg-white p-3.5 shadow-card border border-[#ECEFF2] dark:border-[#28303A] dark:bg-[#1B2026]">
           <div className="flex items-center gap-1.5 text-[11px] text-[#8F959E]">
             <Tv className="h-3.5 w-3.5 text-sky-500" />
-            累计 B站视频
+            累计视频打卡
           </div>
           <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#1F2329] dark:text-white">
-            {todayStats.totalVideosCompleted}
+            {totalAllVideosDone}
             <span className="ml-1 text-xs font-normal text-[#8F959E]">
-              /{aliveVideos.length}
+              /{totalAllVideosCatalog}
             </span>
+          </div>
+          <div className="mt-0.5 text-[10px] text-[#8F959E]">
+            近7天 {last7VideoCount} 节（含B站/系统课/每日一句）
           </div>
         </div>
       </div>
@@ -558,7 +605,7 @@ export const StatsPage: React.FC<StatsPageProps> = ({ store }) => {
                   <span className="h-2.5 w-2.5 rounded-sm bg-momo-300 dark:bg-momo-700" /> 复习单词
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-full bg-sky-500" /> 视频听读打卡
+                  <span className="h-2 w-2 rounded-full bg-sky-500" /> 视频听读打卡（B站/系统课/每日一句，近7天 {last7VideoCount} 节）
                 </span>
               </>
             ) : (
@@ -578,30 +625,36 @@ export const StatsPage: React.FC<StatsPageProps> = ({ store }) => {
       {/* ==================== CHART 3: MEMORY PERSISTENCE & CALENDAR ==================== */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-2xl bg-white p-4 shadow-card border border-[#ECEFF2] dark:border-[#28303A] dark:bg-[#1B2026]">
-          <h2 className="text-sm font-bold text-[#1F2329] dark:text-white mb-3">
-            记忆持久度分布
-          </h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-1 mb-3">
+            <h2 className="text-sm font-bold text-[#1F2329] dark:text-white">
+              记忆持久度分布
+            </h2>
+            <span className="text-[11px] text-[#8F959E]">
+              内置 {builtinVocabCount.toLocaleString()} 词
+              {customVocabCount > 0 ? ` + 自建 ${customVocabCount} 词` : ''}
+            </span>
+          </div>
           <div className="space-y-3">
             {[
               { label: '已掌握（长期记忆）', val: masteredCount, color: 'bg-momo-500' },
               { label: '巩固中（中期记忆）', val: consolidatingCount, color: 'bg-momo-300' },
-              { label: '生词攻坚（高频复习）', val: hardCount, color: 'bg-amber-400' },
+              { label: '错题攻坚（高频复习）', val: hardCount, color: 'bg-amber-400' },
               { label: '未学新词', val: untouchedCount, color: 'bg-[#DFE4EA] dark:bg-[#323A46]' },
             ].map((row) => {
-              const pct =
-                allVocab.length > 0 ? Math.round((row.val / allVocab.length) * 100) : 0;
+              const pctText = formatPct(row.val, allVocab.length);
+              const widthPct = pctBarWidth(row.val, allVocab.length);
               return (
                 <div key={row.label}>
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <span className="text-[#646A73] dark:text-[#9AA3AE]">{row.label}</span>
                     <span className="font-semibold tabular-nums text-[#1F2329] dark:text-white">
-                      {row.val} ({pct}%)
+                      {row.val} ({pctText})
                     </span>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2F4F7] dark:bg-[#232A34]">
                     <div
-                      className={`h-full rounded-full ${row.color}`}
-                      style={{ width: `${pct}%` }}
+                      className={`h-full rounded-full transition-all ${row.color}`}
+                      style={{ width: `${widthPct}%` }}
                     />
                   </div>
                 </div>
@@ -609,14 +662,30 @@ export const StatsPage: React.FC<StatsPageProps> = ({ store }) => {
             })}
           </div>
 
-          <div className="mt-5 border-t border-[#F0F2F5] pt-3.5 dark:border-[#28303A] space-y-2">
+          {/* 3-Stage Mastery Definition Callout (Explains 已过关 vs 巩固中 vs 已掌握 clearly!) */}
+          <div className="mt-4 rounded-xl border border-momo-100 bg-[#F6FBF9] p-3 text-[11px] leading-relaxed text-[#4A6B60] space-y-1 dark:border-momo-900/50 dark:bg-[#141F1C] dark:text-[#86C7B3]">
+            <div className="font-bold text-momo-700 dark:text-momo-300">
+              三级记忆状态说明（为什么「已过关」和「已掌握」不同？）
+            </div>
+            <div>
+              • <strong>已过关（累计 {passedTotalCount} 词）</strong>：至少答对或点「认识」1 次，即计入今日学习进度；
+            </div>
+            <div>
+              • <strong>巩固中（{consolidatingCount} 词）</strong>：已过关但连续认出不足 {state.settings.masteryThreshold} 次，系统按抗遗忘间隔继续巩固；
+            </div>
+            <div>
+              • <strong>已掌握（{masteredCount} 词）</strong>：连续认出满 {state.settings.masteryThreshold} 次或手动点「熟知」，进入长期记忆不再推送。
+            </div>
+          </div>
+
+          <div className="mt-4 border-t border-[#F0F2F5] pt-3.5 dark:border-[#28303A] space-y-2">
             <div className="text-xs font-bold text-[#1F2329] dark:text-white">
               语法、模考与全部视频课进度
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-momo-600 dark:text-momo-400 font-medium">每日随机短句精读</span>
               <span className="tabular-nums text-[#646A73] dark:text-[#9AA3AE]">
-                已学 {state.sentenceDone.length} / {ALL_DAILY_SENTENCES.length} 句 · 收藏 {state.sentenceBookmarked.length}
+                已学 {state.sentenceDone.length} / {allDailySentences.length} 句 · 收藏 {state.sentenceBookmarked.length}
               </span>
             </div>
             <div className="flex items-center justify-between text-xs">

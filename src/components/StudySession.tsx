@@ -16,7 +16,6 @@ import {
   Mic,
   Moon,
   RotateCcw,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -142,6 +141,8 @@ export const StudySession: React.FC<StudySessionProps> = ({
 
   // P1 #5 Fix: Track which deck indices have already been scored to forbid double-counting on mode switch
   const [judgedIndices, setJudgedIndices] = useState<number[]>([]);
+  // Item 5 Fix: Keep the current word on mode switch and show a clear free-practice hint if already scored
+  const [practiceSwitched, setPracticeSwitched] = useState(false);
 
   // Quiz state (Requirement 1: Strict Distractor Quality Gate)
   const [quizGate, setQuizGate] = useState<GatedQuizResult | null>(null);
@@ -217,6 +218,7 @@ export const StudySession: React.FC<StudySessionProps> = ({
     setTotal(0);
     setHistory([]);
     setJudgedIndices([]);
+    setPracticeSwitched(false);
     setPickedOption(null);
     setClozeInput('');
     setClozeResult(null);
@@ -279,6 +281,7 @@ export const StudySession: React.FC<StudySessionProps> = ({
     if (!currentWord) return;
     setRevealed(false);
     setPendingRating(null);
+    setPracticeSwitched(false);
     setRequeuedThisCard(false);
     setLastErrorTags([]);
     setPickedOption(null);
@@ -310,52 +313,46 @@ export const StudySession: React.FC<StudySessionProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, sessionId]);
 
-  // Mode switch handler: NEVER double-score an already-judged card!
+  // Mode switch handler: ALWAYS keep current word (never skip silently!) and prevent double-scoring
   const handleSwitchMode = useCallback(
     (nextMode: StudyMode) => {
       if (nextMode === mode) return;
-      const alreadyJudged =
-        judgedIndices.includes(index) ||
-        pendingRating !== null ||
-        pickedOption !== null ||
-        clozeResult !== null ||
-        spellResult !== null;
+      const alreadyJudged = judgedIndices.includes(index);
 
       setMode(nextMode);
-      if (alreadyJudged && index < deck.length) {
-        setIndex((i) => i + 1);
+      setRevealed(false);
+      setPendingRating(null);
+      setPickedOption(null);
+      setClozeInput('');
+      setClozeResult(null);
+      setSpellInput('');
+      setSpellHintLevel(0);
+      setSpellResult(null);
+      setCorrectionInput('');
+      setCorrectionDone(false);
+
+      if (alreadyJudged) {
+        setPracticeSwitched(true);
+        showToast('已切换题型，保留当前词继续巩固（不重复计分）');
       } else {
-        setRevealed(false);
-        setClozeInput('');
-        setSpellInput('');
-        setSpellHintLevel(0);
-        if (nextMode === 'dictation' && currentWord) {
-          speakKorean(currentWord.korean, {
-            rate: state.settings.speechRate,
-            quiet: true,
-            onStart: () => setSpeaking(true),
-            onEnd: () => setSpeaking(false),
-          });
-        }
-        if (nextMode === 'spell' || nextMode === 'dictation') {
-          setTimeout(() => spellInputRef.current?.focus(), 60);
-        } else if (nextMode === 'cloze') {
-          setTimeout(() => clozeInputRef.current?.focus(), 60);
-        }
+        setPracticeSwitched(false);
+      }
+
+      if (nextMode === 'dictation' && currentWord) {
+        speakKorean(currentWord.korean, {
+          rate: state.settings.speechRate,
+          quiet: true,
+          onStart: () => setSpeaking(true),
+          onEnd: () => setSpeaking(false),
+        });
+      }
+      if (nextMode === 'spell' || nextMode === 'dictation') {
+        setTimeout(() => spellInputRef.current?.focus(), 60);
+      } else if (nextMode === 'cloze') {
+        setTimeout(() => clozeInputRef.current?.focus(), 60);
       }
     },
-    [
-      mode,
-      judgedIndices,
-      index,
-      pendingRating,
-      pickedOption,
-      clozeResult,
-      spellResult,
-      deck.length,
-      currentWord,
-      state.settings.speechRate,
-    ]
+    [mode, judgedIndices, index, currentWord, state.settings.speechRate, showToast]
   );
 
   const playAudio = useCallback(
@@ -448,12 +445,24 @@ export const StudySession: React.FC<StudySessionProps> = ({
   const handleCardJudge = useCallback(
     (rating: StudyRating) => {
       if (!currentWord) return;
+      const wKey = getWordKey(currentWord);
       if (judgedIndices.includes(index)) {
-        advanceNext();
+        if (rating === 'master') {
+          rateWord(wKey, 'master');
+          setPassedWords((prev) => (prev.includes(wKey) ? prev : [...prev, wKey]));
+          showToast(`已斩「${currentWord.korean}」，今后不再出现`);
+          advanceNext();
+          return;
+        }
+        if (!revealed) {
+          setRevealed(true);
+          setPendingRating(rating);
+        } else {
+          advanceNext();
+        }
         return;
       }
       pushHistory();
-      const wKey = getWordKey(currentWord);
       const errTags =
         rating === 'fuzzy' || rating === 'forgot'
           ? classifyWordError({ word: currentWord, mode: 'card', phonetics })
@@ -515,16 +524,15 @@ export const StudySession: React.FC<StudySessionProps> = ({
   // Quiz answer (powered by Strict Distractor Quality Gate!)
   const handlePickQuiz = useCallback(
     (optIndex: number) => {
-      if (
-        !currentWord ||
-        !quizGate?.passed ||
-        pickedOption !== null ||
-        judgedIndices.includes(index)
-      ) {
+      if (!currentWord || !quizGate?.passed || pickedOption !== null) {
+        return;
+      }
+      setPickedOption(optIndex);
+      if (judgedIndices.includes(index)) {
+        // Free practice after switching mode on an already-scored word: show feedback without double-counting!
         return;
       }
       pushHistory();
-      setPickedOption(optIndex);
       setJudgedIndices((prev) => [...prev, index]);
       setTotal((t) => t + 1);
       const wKey = getWordKey(currentWord);
@@ -558,39 +566,40 @@ export const StudySession: React.FC<StudySessionProps> = ({
   // Example-Sentence Cloze submit (typed OR 4-choice particle/word pick)
   const handleCheckCloze = useCallback(
     (overrideVal?: string, giveUp = false) => {
-      if (
-        !currentWord ||
-        !currentCloze ||
-        clozeResult !== null ||
-        judgedIndices.includes(index)
-      ) {
+      if (!currentWord || !currentCloze || clozeResult !== null) {
         return;
       }
-      pushHistory();
       const val = giveUp ? '' : (overrideVal ?? clozeInput);
       const ok = !giveUp && checkClozeAnswer(currentCloze, val);
-      const wKey = getWordKey(currentWord);
-      setJudgedIndices((prev) => [...prev, index]);
-      setTotal((t) => t + 1);
-      if (ok) {
-        setScore((s) => s + 1);
-        setLastErrorTags([]);
-        setPassedWords((prev) => (prev.includes(wKey) ? prev : [...prev, wKey]));
-        rateWord(wKey, 'know');
-        setCorrectionDone(true);
+      const alreadyScored = judgedIndices.includes(index);
+      if (!alreadyScored) {
+        pushHistory();
+        const wKey = getWordKey(currentWord);
+        setJudgedIndices((prev) => [...prev, index]);
+        setTotal((t) => t + 1);
+        if (ok) {
+          setScore((s) => s + 1);
+          setLastErrorTags([]);
+          setPassedWords((prev) => (prev.includes(wKey) ? prev : [...prev, wKey]));
+          rateWord(wKey, 'know');
+          setCorrectionDone(true);
+        } else {
+          const errTags = classifyWordError({
+            word: currentWord,
+            mode: 'cloze',
+            userInput: val,
+            phonetics,
+          });
+          setLastErrorTags(errTags);
+          setPassedWords((prev) => prev.filter((k) => k !== wKey));
+          requeueForReview(currentWord, 3);
+          rateWord(wKey, 'forgot', errTags);
+          setCorrectionDone(false);
+          setTimeout(() => correctionInputRef.current?.focus(), 80);
+        }
       } else {
-        const errTags = classifyWordError({
-          word: currentWord,
-          mode: 'cloze',
-          userInput: val,
-          phonetics,
-        });
-        setLastErrorTags(errTags);
-        setPassedWords((prev) => prev.filter((k) => k !== wKey));
-        requeueForReview(currentWord, 3);
-        rateWord(wKey, 'forgot', errTags);
-        setCorrectionDone(false);
-        setTimeout(() => correctionInputRef.current?.focus(), 80);
+        setCorrectionDone(ok);
+        if (!ok) setTimeout(() => correctionInputRef.current?.focus(), 80);
       }
       setClozeResult({ ok, value: val, gaveUp: giveUp });
       if (state.settings.autoSpeak) {
@@ -621,32 +630,38 @@ export const StudySession: React.FC<StudySessionProps> = ({
   // Spell & Blind Dictation submit
   const handleCheckSpell = useCallback(
     (giveUp = false) => {
-      if (!currentWord || spellResult !== null || judgedIndices.includes(index)) return;
-      pushHistory();
+      if (!currentWord || spellResult !== null) return;
       const val = giveUp ? '' : spellInput;
       const ok = !giveUp && checkSpellingAnswer(currentWord.korean, val);
-      const wKey = getWordKey(currentWord);
-      setJudgedIndices((prev) => [...prev, index]);
-      setTotal((t) => t + 1);
-      if (ok) {
-        setScore((s) => s + 1);
-        setLastErrorTags([]);
-        setPassedWords((prev) => (prev.includes(wKey) ? prev : [...prev, wKey]));
-        rateWord(wKey, 'know');
-        setCorrectionDone(true);
+      const alreadyScored = judgedIndices.includes(index);
+      if (!alreadyScored) {
+        pushHistory();
+        const wKey = getWordKey(currentWord);
+        setJudgedIndices((prev) => [...prev, index]);
+        setTotal((t) => t + 1);
+        if (ok) {
+          setScore((s) => s + 1);
+          setLastErrorTags([]);
+          setPassedWords((prev) => (prev.includes(wKey) ? prev : [...prev, wKey]));
+          rateWord(wKey, 'know');
+          setCorrectionDone(true);
+        } else {
+          const errTags = classifyWordError({
+            word: currentWord,
+            mode: mode === 'dictation' ? 'dictation' : 'spell',
+            userInput: val,
+            phonetics,
+          });
+          setLastErrorTags(errTags);
+          setPassedWords((prev) => prev.filter((k) => k !== wKey));
+          requeueForReview(currentWord, 3);
+          rateWord(wKey, 'forgot', errTags);
+          setCorrectionDone(false);
+          setTimeout(() => correctionInputRef.current?.focus(), 80);
+        }
       } else {
-        const errTags = classifyWordError({
-          word: currentWord,
-          mode: mode === 'dictation' ? 'dictation' : 'spell',
-          userInput: val,
-          phonetics,
-        });
-        setLastErrorTags(errTags);
-        setPassedWords((prev) => prev.filter((k) => k !== wKey));
-        requeueForReview(currentWord, 3);
-        rateWord(wKey, 'forgot', errTags);
-        setCorrectionDone(false);
-        setTimeout(() => correctionInputRef.current?.focus(), 80);
+        setCorrectionDone(ok);
+        if (!ok) setTimeout(() => correctionInputRef.current?.focus(), 80);
       }
       setSpellResult({ ok, value: val, gaveUp: giveUp });
       if (state.settings.autoSpeak) {
@@ -1126,8 +1141,8 @@ export const StudySession: React.FC<StudySessionProps> = ({
           />
         </div>
 
-        <div className="mx-auto flex max-w-[1000px] items-center justify-between gap-2 px-4 py-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="mx-auto flex max-w-[1000px] flex-nowrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
             <button
               type="button"
               onClick={onExit}
@@ -1136,18 +1151,28 @@ export const StudySession: React.FC<StudySessionProps> = ({
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-bold text-[#1F2329] dark:text-white leading-tight">
                 {sessionTitle}
               </div>
-              <div className="text-[11px] text-[#8F959E] tabular-nums">
-                {sessionUniqueTotal > 0
-                  ? `已过关 ${passedWords.length} / ${sessionUniqueTotal} 词`
-                  : '0 / 0'}
-                {deck.length > sessionUniqueTotal
-                  ? ` · 队列 ${Math.min(index + 1, deck.length)}/${deck.length}`
-                  : ''}
-                {total > 0 ? ` · 正确 ${score}/${total}` : ''}
+              <div className="truncate whitespace-nowrap text-[11px] text-[#8F959E] tabular-nums leading-tight">
+                {sessionUniqueTotal > 0 ? (
+                  <>
+                    <span className="sm:hidden">
+                      过关 {passedWords.length}/{sessionUniqueTotal}
+                      {total > 0 ? ` · 对 ${score}/${total}` : ''}
+                    </span>
+                    <span className="hidden sm:inline">
+                      已过关 {passedWords.length} / {sessionUniqueTotal} 词
+                      {deck.length > sessionUniqueTotal
+                        ? ` · 队列 ${Math.min(index + 1, deck.length)}/${deck.length}`
+                        : ''}
+                      {total > 0 ? ` · 正确 ${score}/${total}` : ''}
+                    </span>
+                  </>
+                ) : (
+                  '0 / 0'
+                )}
               </div>
             </div>
           </div>
@@ -1179,12 +1204,12 @@ export const StudySession: React.FC<StudySessionProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {history.length > 0 && (
               <button
                 type="button"
                 onClick={handleGoBack}
-                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#646A73] transition hover:bg-[#F2F4F7] hover:text-[#1F2329] dark:text-[#9AA3AE] dark:hover:bg-[#222933]"
+                className="flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[#646A73] transition hover:bg-[#F2F4F7] hover:text-[#1F2329] dark:text-[#9AA3AE] dark:hover:bg-[#222933]"
                 title="撤回上一个 (快捷键 Z)"
               >
                 <Undo2 className="h-3.5 w-3.5" />
@@ -1227,10 +1252,10 @@ export const StudySession: React.FC<StudySessionProps> = ({
               <button
                 type="button"
                 onClick={() => handleCardJudge('master')}
-                className="flex items-center gap-1 rounded-lg border border-[#E5E9EF] px-2.5 py-1 text-xs font-medium text-[#646A73] transition hover:border-momo-400 hover:text-momo-600 dark:border-[#2B333E] dark:text-[#9AA3AE]"
+                className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#E5E9EF] px-2 sm:px-2.5 py-1 text-xs font-medium text-[#646A73] transition hover:border-momo-400 hover:text-momo-600 dark:border-[#2B333E] dark:text-[#9AA3AE]"
                 title="标记为已熟知，今后不再出现"
               >
-                <ShieldCheck className="h-3.5 w-3.5" />
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 <span>熟知</span>
               </button>
             )}
@@ -1324,7 +1349,21 @@ export const StudySession: React.FC<StudySessionProps> = ({
             </div>
           </div>
         ) : (
-          <div key={`${currentWordKey}-${mode}`} className="animate-card">
+          <div key={`${currentWordKey}-${mode}`} className="animate-card space-y-3">
+            {practiceSwitched && judgedIndices.includes(index) && (
+              <div className="mx-auto flex max-w-[980px] flex-wrap items-center justify-between gap-2 rounded-xl border border-momo-200/80 bg-momo-50/70 px-3.5 py-2 text-xs text-momo-800 dark:border-momo-800/60 dark:bg-momo-950/35 dark:text-momo-200">
+                <span>
+                  已保留当前词「<strong className="font-kr">{currentWord.korean}</strong>」用新题型免费巩固（本轮已计分，不会重复统计）
+                </span>
+                <button
+                  type="button"
+                  onClick={advanceNext}
+                  className="shrink-0 rounded-lg bg-momo-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-momo-600"
+                >
+                  直接下一词 →
+                </button>
+              </div>
+            )}
             {/* ==================== MODE 1: MAIMEMO FLASHCARD ==================== */}
             {mode === 'card' && (
               <div
@@ -1509,25 +1548,10 @@ export const StudySession: React.FC<StudySessionProps> = ({
                     </div>
 
                     {quizGate?.promptCue && (
-                      <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-violet-200/80 bg-violet-50/70 px-3 py-1 text-xs font-medium text-violet-700 dark:border-violet-800/60 dark:bg-violet-950/35 dark:text-violet-300">
+                      <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-violet-200/80 bg-violet-50/70 px-3 py-1 text-xs font-medium text-violet-700 dark:border-violet-800/60 dark:bg-violet-950/35 dark:text-violet-300">
                         <span className="font-kr">{quizGate.promptCue}</span>
                       </div>
                     )}
-
-                    {/* Distractor Quality Gate Status Badge */}
-                    <div className="mt-1 flex items-center justify-center">
-                      {quizGate?.passed ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          {quizGate.tierLabel}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-                          <ShieldAlert className="h-3.5 w-3.5" />
-                          门禁拦截 · 不过关不出题
-                        </span>
-                      )}
-                    </div>
                   </div>
 
                   {pickedOption !== null && (
@@ -1542,15 +1566,14 @@ export const StudySession: React.FC<StudySessionProps> = ({
                     <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 shadow-card dark:border-amber-900/60 dark:bg-amber-950/25 space-y-4">
                       <div className="flex items-start gap-3">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
-                          <ShieldAlert className="h-5 w-5" />
+                          <Lightbulb className="h-5 w-5" />
                         </div>
                         <div className="space-y-1">
                           <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">
-                            干扰项质量门禁未通过 · 已自动拦截出题
+                            该词更适合在语境中记忆
                           </h3>
                           <p className="text-xs leading-relaxed text-amber-800/90 dark:text-amber-300/90">
-                            {quizGate?.reason ||
-                              '未能匹配到足够数量且同词性、同格式、长度相当的高质量干扰项，为避免无效猜题已拒绝生成四选一。'}
+                            推荐切换「例句挖空」或「闪卡记忆」直接练出真实用法，记忆更扎实。
                           </p>
                         </div>
                       </div>

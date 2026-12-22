@@ -43,7 +43,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 }) => {
   const {
     state,
-    allVocab,
+    builtinVocabCount,
+    builtinBaseCount,
+    builtinTopik4Count,
+    customVocabCount,
     updateSettings,
     resetMastered,
     exportBackup,
@@ -270,7 +273,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   每日新词赛道
                 </div>
                 <div className="text-xs text-[#8F959E]">
-                  可先攻克基础 580 词，或专攻 TOPIK 4
+                  可先攻克核心基础 {builtinBaseCount.toLocaleString()} 词，或专攻 TOPIK 4
                 </div>
               </div>
               <select
@@ -280,12 +283,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 }
                 className="rounded-lg border border-[#DCE1E8] bg-[#FAFBFD] px-2.5 py-1.5 text-xs font-semibold text-momo-600 outline-none dark:border-[#2C3540] dark:bg-[#14181D] dark:text-momo-400"
               >
-                <option value="all">全部词库 ({allVocab.length.toLocaleString()})</option>
+                <option value="all">
+                  全部词库 (内置 {builtinVocabCount.toLocaleString()}
+                  {customVocabCount > 0 ? ` + 自建 ${customVocabCount}` : ''})
+                </option>
                 <option value="base">
-                  核心基础 ({allVocab.filter((w) => w.level !== 'TOPIK4').length.toLocaleString()})
+                  核心基础 ({builtinBaseCount.toLocaleString()})
                 </option>
                 <option value="topik4">
-                  TOPIK 4 ({allVocab.filter((w) => w.level === 'TOPIK4').length.toLocaleString()})
+                  TOPIK 4 ({builtinTopik4Count.toLocaleString()})
                 </option>
               </select>
             </div>
@@ -316,7 +322,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   每日复习上限
                 </div>
                 <div className="text-xs text-[#8F959E]">
-                  当前生词本共 {state.hard.length} 词
+                  当前错题本共 {state.hard.length} 词
                 </div>
               </div>
               <select
@@ -543,7 +549,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           中国大陆直连 · 离线可用 · 8.8 英寸小平板适配（拯救者 Y700 等）
         </div>
         <p className="mt-1.5 leading-relaxed opacity-90">
-          全站内置 {allVocab.length.toLocaleString()} 个不重复词条（全量附带地道例句与音变标注）与 80 讲完整语法，零海外 CDN 依赖；支持手机、联想拯救者 Y700 竖屏/横屏双栏分屏与桌面宽屏布局。
+          全站内置 {builtinVocabCount.toLocaleString()} 张不重复义项词卡（核心基础 {builtinBaseCount.toLocaleString()} + TOPIK 4 {builtinTopik4Count.toLocaleString()}
+          {customVocabCount > 0 ? `，另含自建 ${customVocabCount} 词` : ''}）与 80 讲完整语法，零海外 CDN 依赖；支持手机、联想拯救者 Y700 竖屏/横屏双栏分屏与桌面宽屏布局。
         </p>
       </div>
     </div>

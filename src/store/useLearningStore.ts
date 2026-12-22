@@ -24,6 +24,7 @@ import { ErrorTag } from '../utils/errorClassifier';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type VideoStrategy = 'balanced' | 'yishuai' | 'xiaoyu' | 'shortest';
+export type VideoSubtitleMode = 'both' | 'kr' | 'off';
 export type VocabTrack = 'all' | 'base' | 'topik4';
 export type SentenceLevelFilter = 'all' | SentenceLevel;
 export type StudyRating = 'know' | 'fuzzy' | 'forgot' | 'master';
@@ -58,6 +59,8 @@ export interface SettingsState {
   masteryThreshold: number;
   autoSpeak: boolean;
   speechRate: number;
+  videoPlaybackRate: number;
+  videoSubtitleMode: VideoSubtitleMode;
   dailyVideoTarget: number;
   videoStrategy: VideoStrategy;
   dailySentenceTarget: number;
@@ -116,11 +119,13 @@ export interface PersistedState {
   dailyLog: Record<string, DailyActivity>;
   videoProgress: Record<string, VideoProgress>;
   videoNotes: Record<string, string>;
+  videoResumeSec: Record<string, number>;
   dailyVideoPlan: DailyVideoPlanState;
   deadVideoBvids: string[];
   customBiliVideos: BiliVideo[];
   lastVideoAuditAt: string | null;
   dailySentencePlan: DailySentencePlanState;
+  customSentences: DailySentenceItem[];
   sentenceDone: string[];
   sentenceBookmarked: string[];
   grammarCompleted: string[];
@@ -154,6 +159,8 @@ const DEFAULT_SETTINGS: SettingsState = {
   masteryThreshold: 3,
   autoSpeak: true,
   speechRate: 0.85,
+  videoPlaybackRate: 1.0,
+  videoSubtitleMode: 'both',
   dailyVideoTarget: 4,
   videoStrategy: 'balanced',
   dailySentenceTarget: 5,
@@ -498,11 +505,13 @@ function createInitialState(): PersistedState {
     dailyLog: {},
     videoProgress: {},
     videoNotes: {},
+    videoResumeSec: {},
     dailyVideoPlan,
     deadVideoBvids: [],
     customBiliVideos: [],
     lastVideoAuditAt: null,
     dailySentencePlan,
+    customSentences: [],
     sentenceDone: [],
     sentenceBookmarked: [],
     grammarCompleted: [],
@@ -533,7 +542,7 @@ function loadState(rawOverride?: string | null): PersistedState {
     const merged: PersistedState = {
       ...base,
       ...parsed,
-      version: 4,
+      version: 5,
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
       customVocab: migratedCustom,
       dailyLog: parsed.dailyLog || {},
@@ -542,9 +551,11 @@ function loadState(rawOverride?: string | null): PersistedState {
       notes: parsed.notes || {},
       videoProgress: parsed.videoProgress || {},
       videoNotes: parsed.videoNotes || {},
+      videoResumeSec: parsed.videoResumeSec || {},
       deadVideoBvids: parsed.deadVideoBvids || [],
       customBiliVideos: parsed.customBiliVideos || [],
       lastVideoAuditAt: parsed.lastVideoAuditAt ?? null,
+      customSentences: parsed.customSentences || [],
       sentenceDone: parsed.sentenceDone || [],
       sentenceBookmarked: parsed.sentenceBookmarked || [],
       grammarCompleted: parsed.grammarCompleted || [],
@@ -578,6 +589,26 @@ function loadState(rawOverride?: string | null): PersistedState {
         merged.stk = stk;
         merged.todayPlan = { ...merged.todayPlan, date: '' };
       }
+    }
+
+    // One-time migration (v<5): actively collected custom words belong to 自建词库, NOT 错题本 (hard)
+    // unless the user genuinely got them wrong (forgot > 0 || fuzzy > 0).
+    if ((parsed.version ?? 0) < 5 && merged.customVocab.length > 0) {
+      const customKeySet = new Set(merged.customVocab.map((w) => getWordKey(w)));
+      const cleanedHard: string[] = [];
+      for (const k of merged.hard) {
+        if (customKeySet.has(k)) {
+          const st = merged.wordStats[k];
+          const wasMissed = Boolean(st && (st.forgot > 0 || st.fuzzy > 0));
+          if (!wasMissed) {
+            delete merged.need[k];
+            delete merged.errorTags[k];
+            continue;
+          }
+        }
+        cleanedHard.push(k);
+      }
+      merged.hard = cleanedHard;
     }
 
     // One-time migration (v<4): map legacy unsplit polysemous keys (e.g. '쓰다' -> '쓰다#1')
@@ -972,15 +1003,17 @@ export function useLearningStore() {
           }
           errorTags[wordKey] = Array.from(existingTags);
 
-          // Auto-reflow into daily review queue when missed outside today's planned words
-          if (!todayPlan.words.includes(wordKey)) {
-            const nextReview = [wordKey, ...todayPlan.reviewWords];
-            todayPlan = sanitizeDailyPlan({
-              ...todayPlan,
-              reviewWords: nextReview,
-              words: [...nextReview, ...todayPlan.newWords],
-            });
-          }
+          // Move missed word cleanly into todayPlan.reviewWords (NEVER leave a mistake inside newWords!)
+          const nextNew = todayPlan.newWords.filter((k) => k !== wordKey);
+          const nextReview = todayPlan.reviewWords.includes(wordKey)
+            ? todayPlan.reviewWords
+            : [wordKey, ...todayPlan.reviewWords];
+          todayPlan = sanitizeDailyPlan({
+            ...todayPlan,
+            reviewWords: nextReview,
+            newWords: nextNew,
+            words: [...nextReview, ...nextNew],
+          });
         }
 
         // If user studied & passed a word outside todayPlan, slot into an untouched placeholder slot
@@ -1316,6 +1349,7 @@ export function useLearningStore() {
         const cleanH = hanja?.trim() || null;
         const newItem: VocabItem = {
           id: 50000 + prev.customVocab.length + 1,
+          key: cleanK,
           category: normalizeCategoryName(category),
           korean: cleanK,
           meaning: cleanM,
@@ -1324,20 +1358,97 @@ export function useLearningStore() {
           level: 'BASE',
           isCustom: true,
         };
-        const hard = Array.from(new Set([...prev.hard, cleanK]));
         return {
           ...prev,
           customVocab: [newItem, ...prev.customVocab],
-          hard,
-          need: { ...prev.need, [cleanK]: 2 },
-          stk: { ...prev.stk, [cleanK]: 0 },
         };
       });
-      showToast(`已收录「${cleanK}」并加入生词本`);
+      showToast(`已收录「${cleanK}」到自建词库（不会混入错题本）`);
       return true;
     },
     [vocabMap, showToast]
   );
+
+  const addCustomSentence = useCallback(
+    (korean: string, chinese: string, sourceLabel = '讲义收藏') => {
+      const cleanKr = korean.trim();
+      const cleanCn = chinese.trim();
+      if (!cleanKr || !cleanCn) return false;
+      const existingBuiltin = ALL_DAILY_SENTENCES.find((s) => s.kr.trim() === cleanKr);
+      if (existingBuiltin) {
+        setState((prev) => ({
+          ...prev,
+          sentenceBookmarked: prev.sentenceBookmarked.includes(existingBuiltin.id)
+            ? prev.sentenceBookmarked
+            : [existingBuiltin.id, ...prev.sentenceBookmarked],
+        }));
+        showToast('该句已在短句库中，已为你加入「收藏短句」');
+        return true;
+      }
+      let alreadyExists = false;
+      setState((prev) => {
+        const dup = prev.customSentences.find((s) => s.kr.trim() === cleanKr);
+        if (dup) {
+          alreadyExists = true;
+          return {
+            ...prev,
+            sentenceBookmarked: prev.sentenceBookmarked.includes(dup.id)
+              ? prev.sentenceBookmarked
+              : [dup.id, ...prev.sentenceBookmarked],
+          };
+        }
+        const id = `cs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const item: DailySentenceItem = {
+          id,
+          kr: cleanKr,
+          zh: cleanCn,
+          level: 'TOPIK1',
+          topic: '日常起居',
+          grammar: sourceLabel,
+          note: `收藏自「${sourceLabel}」`,
+          isCustom: true,
+        };
+        return {
+          ...prev,
+          customSentences: [item, ...prev.customSentences],
+          sentenceBookmarked: [id, ...prev.sentenceBookmarked],
+        };
+      });
+      showToast(
+        alreadyExists
+          ? '已收藏该句（可在「短句 → 已收藏」随时朗读复习）'
+          : '已加入「短句收藏」（可在短句页随时朗读，不会污染单词本）'
+      );
+      return true;
+    },
+    [showToast]
+  );
+
+  const deleteCustomSentence = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      customSentences: prev.customSentences.filter((s) => s.id !== id),
+      sentenceBookmarked: prev.sentenceBookmarked.filter((x) => x !== id),
+      sentenceDone: prev.sentenceDone.filter((x) => x !== id),
+    }));
+  }, []);
+
+  const setVideoResumeSec = useCallback((videoKey: string, seconds: number) => {
+    setState((prev) => {
+      const rounded = Math.floor(seconds);
+      if (rounded <= 3) {
+        if (!(videoKey in prev.videoResumeSec)) return prev;
+        const next = { ...prev.videoResumeSec };
+        delete next[videoKey];
+        return { ...prev, videoResumeSec: next };
+      }
+      if (prev.videoResumeSec[videoKey] === rounded) return prev;
+      return {
+        ...prev,
+        videoResumeSec: { ...prev.videoResumeSec, [videoKey]: rounded },
+      };
+    });
+  }, []);
 
   const deleteCustomWord = useCallback((korean: string) => {
     setState((prev) => ({
@@ -1537,31 +1648,67 @@ export function useLearningStore() {
   }, []);
 
   const toggleHwVideoCompleted = useCallback((videoId: string, forceComplete?: boolean) => {
+    const today = getTodayKey();
+    const logId = `hw:${videoId}`;
     setState((prev) => {
       const exists = prev.hwVideosCompleted.includes(videoId);
       if (forceComplete && exists) return prev;
-      const next =
-        forceComplete === true
-          ? [...prev.hwVideosCompleted, videoId]
-          : exists
-          ? prev.hwVideosCompleted.filter((id) => id !== videoId)
-          : [...prev.hwVideosCompleted, videoId];
-      return { ...prev, hwVideosCompleted: next };
+      const markingDone = forceComplete === true ? true : !exists;
+      const next = markingDone
+        ? Array.from(new Set([...prev.hwVideosCompleted, videoId]))
+        : prev.hwVideosCompleted.filter((id) => id !== videoId);
+      const curLog: DailyActivity = prev.dailyLog[today] || {
+        newCount: 0,
+        reviewCount: 0,
+        knowCount: 0,
+        fuzzyCount: 0,
+        forgotCount: 0,
+        videosWatched: [],
+      };
+      const vidsSet = new Set(curLog.videosWatched);
+      if (markingDone) vidsSet.add(logId);
+      else vidsSet.delete(logId);
+      return {
+        ...prev,
+        hwVideosCompleted: next,
+        dailyLog: {
+          ...prev.dailyLog,
+          [today]: { ...curLog, videosWatched: Array.from(vidsSet) },
+        },
+      };
     });
   }, []);
 
   const toggleCourseVideoCompleted = useCallback(
     (lessonId: string, forceComplete?: boolean) => {
+      const today = getTodayKey();
+      const logId = `course:${lessonId}`;
       setState((prev) => {
         const exists = prev.courseVideosCompleted.includes(lessonId);
         if (forceComplete && exists) return prev;
-        const next =
-          forceComplete === true
-            ? [...prev.courseVideosCompleted, lessonId]
-            : exists
-            ? prev.courseVideosCompleted.filter((id) => id !== lessonId)
-            : [...prev.courseVideosCompleted, lessonId];
-        return { ...prev, courseVideosCompleted: next };
+        const markingDone = forceComplete === true ? true : !exists;
+        const next = markingDone
+          ? Array.from(new Set([...prev.courseVideosCompleted, lessonId]))
+          : prev.courseVideosCompleted.filter((id) => id !== lessonId);
+        const curLog: DailyActivity = prev.dailyLog[today] || {
+          newCount: 0,
+          reviewCount: 0,
+          knowCount: 0,
+          fuzzyCount: 0,
+          forgotCount: 0,
+          videosWatched: [],
+        };
+        const vidsSet = new Set(curLog.videosWatched);
+        if (markingDone) vidsSet.add(logId);
+        else vidsSet.delete(logId);
+        return {
+          ...prev,
+          courseVideosCompleted: next,
+          dailyLog: {
+            ...prev.dailyLog,
+            [today]: { ...curLog, videosWatched: Array.from(vidsSet) },
+          },
+        };
       });
     },
     []
@@ -1768,13 +1915,15 @@ export function useLearningStore() {
         setState({
           ...createInitialState(),
           ...parsed,
-          version: 4,
+          version: 5,
           todayPlan: mergedPlan,
           settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
           errorTags: parsed.errorTags || {},
+          videoResumeSec: parsed.videoResumeSec || {},
           deadVideoBvids: parsed.deadVideoBvids || [],
           customBiliVideos: parsed.customBiliVideos || [],
           lastVideoAuditAt: parsed.lastVideoAuditAt ?? null,
+          customSentences: parsed.customSentences || [],
           grammarCompleted: parsed.grammarCompleted || [],
           grammarQuizPassed: parsed.grammarQuizPassed || [],
           grammarBookmarked: parsed.grammarBookmarked || [],
@@ -1815,14 +1964,30 @@ export function useLearningStore() {
     [importBackup, showToast]
   );
 
-  // Unified, non-shrinking, disjoint today metrics
+  // Strictly separated built-in vs custom vocab counts (single source of truth!)
+  const builtinVocabCount = BUILTIN_VOCAB.length;
+  const builtinTopik4Count = useMemo(
+    () => BUILTIN_VOCAB.filter((w) => w.level === 'TOPIK4').length,
+    []
+  );
+  const builtinBaseCount = builtinVocabCount - builtinTopik4Count;
+  const customVocabCount = state.customVocab.length;
+  const allDailySentences = useMemo(
+    () => [...state.customSentences, ...ALL_DAILY_SENTENCES],
+    [state.customSentences]
+  );
+
+  // Unified, non-shrinking, disjoint today metrics (wrong words NEVER leak into remainingNew!)
   const todayStats = useMemo(() => {
     const today = getTodayKey();
-    const reviewWords = Array.from(new Set(state.todayPlan.reviewWords || []));
-    const reviewSet = new Set(reviewWords);
-    const newWords = Array.from(new Set(state.todayPlan.newWords || [])).filter(
-      (k) => !reviewSet.has(k)
-    );
+    const rawReview = Array.from(new Set(state.todayPlan.reviewWords || []));
+    const rawNew = Array.from(new Set(state.todayPlan.newWords || []));
+    const reviewSet = new Set<string>([
+      ...rawReview,
+      ...rawNew.filter((k) => hardSet.has(k)),
+    ]);
+    const reviewWords = Array.from(reviewSet);
+    const newWords = rawNew.filter((k) => !reviewSet.has(k));
     const allPlanned = [...reviewWords, ...newWords];
 
     const isDoneForToday = (k: string) => todayDoneSet.has(k) || masteredSet.has(k);
@@ -1901,11 +2066,16 @@ export function useLearningStore() {
       streakDays,
       totalStudyDays: activeDates.length,
     };
-  }, [state, masteredSet, todayDoneSet, allBiliVideos, deadVideoSet]);
+  }, [state, hardSet, masteredSet, todayDoneSet, allBiliVideos, deadVideoSet]);
 
   return {
     state,
     allVocab,
+    builtinVocabCount,
+    builtinBaseCount,
+    builtinTopik4Count,
+    customVocabCount,
+    allDailySentences,
     vocabMap,
     allBiliVideos,
     deadVideoSet,
@@ -1932,6 +2102,9 @@ export function useLearningStore() {
     setWordNote,
     addCustomWord,
     deleteCustomWord,
+    addCustomSentence,
+    deleteCustomSentence,
+    setVideoResumeSec,
     toggleVideoWatched,
     setVideoNote,
     refreshDailyVideos,

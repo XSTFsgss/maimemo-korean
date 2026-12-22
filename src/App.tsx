@@ -375,7 +375,8 @@ export function App() {
                   墨墨韩语
                 </div>
                 <div className="hidden xl:block text-[11px] text-[#8F959E]">
-                  {store.allVocab.length.toLocaleString()}词 · 语法 · 听力
+                  内置 {store.builtinVocabCount.toLocaleString()} 词
+                  {store.customVocabCount > 0 ? ` · 自建 ${store.customVocabCount}` : ' · 语法 · 听力'}
                 </div>
               </div>
             </button>
@@ -635,29 +636,36 @@ export function App() {
         </main>
       </div>
 
-      {/* Mobile / portrait-tablet bottom bar: 6 destinations, ≥48px touch targets */}
+      {/* Mobile / portrait-tablet bottom bar: 6 destinations, ≥48px touch targets, non-crowding badge */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E8ECEF] bg-white/95 backdrop-blur-md shadow-nav md:hidden pb-safe dark:border-[#242C36] dark:bg-[#161B20]/95">
-        <div className="mx-auto grid max-w-[720px] grid-cols-6">
+        <div className="mx-auto grid max-w-[720px] grid-cols-6 px-1">
           {bottomItems.map(({ id, label, icon: Icon, badge }) => {
             const active = activeTab === id;
+            const badgeNum = badge ? Number(badge) : 0;
+            const compactBadge =
+              badge && Number.isFinite(badgeNum) && badgeNum > 99 ? '99+' : badge;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => go(id)}
-                className={`relative flex min-h-[52px] flex-col items-center justify-center py-1.5 text-[10px] font-medium transition ${
+                className={`relative flex min-h-[52px] min-w-0 flex-col items-center justify-center px-0.5 py-1.5 text-[10px] font-medium transition ${
                   active
                     ? 'text-momo-600 dark:text-momo-400'
                     : 'text-[#8F959E] hover:text-[#1F2329] dark:text-[#7E8794]'
                 }`}
               >
-                <Icon className={`h-5 w-5 ${active ? 'stroke-[2.3]' : 'stroke-[1.8]'}`} />
-                <span className="mt-0.5">{label}</span>
-                {id === 'home' && badge && (
-                  <span className="absolute right-[22%] top-1 rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-4 text-white">
-                    {badge}
-                  </span>
-                )}
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon className={`h-5 w-5 ${active ? 'stroke-[2.3]' : 'stroke-[1.8]'}`} />
+                  {id === 'home' && compactBadge && (
+                    <span className="pointer-events-none absolute -top-1.5 -right-3 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white shadow-sm tabular-nums">
+                      {compactBadge}
+                    </span>
+                  )}
+                </span>
+                <span className="mt-0.5 max-w-full truncate whitespace-nowrap leading-tight">
+                  {label}
+                </span>
               </button>
             );
           })}

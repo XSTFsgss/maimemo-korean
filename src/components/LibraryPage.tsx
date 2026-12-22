@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft,
+  BookmarkPlus,
   BookOpen,
   ChevronRight,
   Download,
@@ -94,7 +95,14 @@ function parseDocLine(raw: string): ParsedDocLine {
   if (dictMatch) {
     const kr = dictMatch[1].trim();
     const cn = dictMatch[2].trim();
-    return { kind: 'vocab', speakText: kr, saveKr: kr, saveCn: cn };
+    const isShortWord =
+      kr.length <= 10 && !/[.?!。？！]$/.test(kr) && (kr.match(/\s/g) || []).length <= 1;
+    return {
+      kind: isShortWord ? 'vocab' : 'sentence',
+      speakText: kr,
+      saveKr: kr,
+      saveCn: cn,
+    };
   }
 
   if (!hasKr) {
@@ -139,13 +147,24 @@ function parseDocLine(raw: string): ParsedDocLine {
     .replace(/[\s\-—:：·→]+$/, '')
     .trim();
 
-  const canSave = bestKr.length <= 28 && cnPart.length >= 1 && cnPart.length <= 45;
+  const isShortWord =
+    bestKr.length <= 10 &&
+    !/[.?!。？！]$/.test(bestKr) &&
+    (bestKr.match(/\s/g) || []).length <= 1 &&
+    cnPart.length >= 1 &&
+    cnPart.length <= 28;
+  const isSavableSentence =
+    !isShortWord &&
+    bestKr.length >= 4 &&
+    bestKr.length <= 90 &&
+    cnPart.length >= 2 &&
+    cnPart.length <= 120;
 
   return {
-    kind: bestKr.length <= 12 && cnPart.length > 0 ? 'vocab' : 'sentence',
+    kind: isShortWord ? 'vocab' : 'sentence',
     speakText: bestKr,
-    saveKr: canSave ? bestKr : null,
-    saveCn: canSave ? cnPart : null,
+    saveKr: isShortWord || isSavableSentence ? bestKr : null,
+    saveCn: isShortWord || isSavableSentence ? cnPart : null,
   };
 }
 
@@ -158,7 +177,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   onOpenVideosTab,
   onOpenDownload,
 }) => {
-  const { state, addCustomWord, showToast } = store;
+  const { state, addCustomWord, addCustomSentence, showToast } = store;
 
   const [subTab, setSubTab] = useState<LibrarySubTab>(initialSubTab);
   const [activeDoc, setActiveDoc] = useState<HomeworkDoc | null>(null);
@@ -228,7 +247,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             {activeDoc.title}
           </h1>
           <p className="mt-0.5 text-xs text-[#646A73] dark:text-[#9AA3AE]">
-            已清理原档广告与乱码 · 韩语词句配有朗读喇叭，精简词条可一键收入生词本
+            已清理原档广告与乱码 · 单词可一键收进自建词库，整句可一键收藏到短句本（均不污染错题本）
           </p>
 
           <div className="relative mt-3">
@@ -298,16 +317,30 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   {line}
                 </div>
 
-                {parsed.saveKr && parsed.saveCn && (
+                {parsed.saveKr && parsed.saveCn && parsed.kind === 'vocab' && (
                   <button
                     type="button"
                     onClick={() => {
                       addCustomWord(parsed.saveKr!, parsed.saveCn!, `讲义·${activeDoc.category}`);
                     }}
                     className="mt-0.5 shrink-0 rounded-lg border border-[#E5E9EF] px-2 py-1 text-[10px] font-semibold text-[#646A73] transition hover:border-momo-400 hover:text-momo-600 dark:border-[#2B333E] dark:text-[#9AA3AE]"
-                    title={`收录「${parsed.saveKr}」到墨墨生词本`}
+                    title={`收录单词「${parsed.saveKr}」到自建词库`}
                   >
                     <Plus className="inline h-3 w-3 -mt-0.5" /> 收词
+                  </button>
+                )}
+
+                {parsed.saveKr && parsed.saveCn && parsed.kind === 'sentence' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addCustomSentence(parsed.saveKr!, parsed.saveCn!, activeDoc.title);
+                    }}
+                    className="mt-0.5 shrink-0 rounded-lg border border-amber-200/90 bg-amber-50/70 px-2 py-1 text-[10px] font-semibold text-amber-700 transition hover:bg-amber-500 hover:text-white dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-300"
+                    title="收藏整句到「短句 → 已收藏」（不污染单词本）"
+                  >
+                    <BookmarkPlus className="inline h-3 w-3 -mt-0.5 mr-0.5" />
+                    收藏句
                   </button>
                 )}
               </div>

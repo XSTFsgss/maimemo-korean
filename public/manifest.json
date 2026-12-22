@@ -1,7 +1,7 @@
 {
   "name": "墨墨韩语 · 抗遗忘背单词",
   "short_name": "墨墨韩语",
-  "description": "墨墨背单词风格韩语抗遗忘学习网站，内置580高频词库与每日4个B站韩语跟读视频",
+  "description": "墨墨背单词风格韩语抗遗忘学习应用，内置3600+义项级词库、80讲语法、15套TOPIK模考与每日视频跟读",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#F4F6F8",

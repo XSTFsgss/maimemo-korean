@@ -100,30 +100,35 @@ jobs:
         run: |
           APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           echo "Found APK: $APK_PATH"
-          cp "$APK_PATH" MomoKorean-v1.0.0.apk
-          ls -lh MomoKorean-v1.0.0.apk
+          cp "$APK_PATH" MomoKorean-v1.1.0.apk
+          ls -lh MomoKorean-v1.1.0.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
           name: MomoKorean-Android-APK
-          path: MomoKorean-v1.0.0.apk
+          path: MomoKorean-v1.1.0.apk
 
-      - name: Publish GitHub Release v1.0.0
+      - name: Publish GitHub Release v1.1.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: 墨墨韩语 Android 独立客户端 v1.0.0
+          tag_name: v1.1.0
+          name: 墨墨韩语 Android 独立客户端 v1.1.0
           body: |
-            ## 墨墨韩语 · Android 正式安装包（适配联想拯救者 Y700 平板与安卓手机）
+            ## 墨墨韩语 v1.1.0 · Android 正式安装包（适配联想拯救者 Y700 平板与安卓手机）
 
-            - **真·独立原生软件**：定制 `한` 桌面图标与启动页，全屏沉浸无浏览器地址栏。
-            - **完全离线内置**：3,662 张义项级词卡、80 讲完整韩语语法、15 套 TOPIK 模考卷、400 句每日分级短句全部内置进 APK，断网秒开。
-            - **真·本地独立存储**：学习进度双写到 Android 原生 `SharedPreferences`，清理浏览器缓存不会丢进度。
-            - **原生系统体验**：支持安卓物理返回键导航/双击退出、状态栏自动同步黑夜/浅色模式、调用系统原生韩语 TTS 引擎、支持 Y700 竖屏/横屏自由旋转与分屏。
+            ### 本次 8 项重磅打磨与修复
+            1. **B站视频体验与验活口径修复**：默认高清封面直达 B站原站/App，告别外链黑屏与版权报错；如实区分「链接检测」与外链嵌入限制，并支持将不可播稿件一键移出今日计划。
+            2. **学习数字口径全面统一**：核心基础（666 词）与 TOPIK 4（3,002 词）严格与自建词库分离；主动收词存入「自建词库」不再污染错题本；「今日需新学」不再混入错题；近 7/14 天视频统计计入 B站 + 系统课 + 每日一句。
+            3. **多义项彻底拆净**：拆清 `걸다`（拨打/悬挂/搭话，为 `말을 걸다` 补齐独立例句）以及 `걸리다`、`들다`、`빠지다`、`떨어지다`、`차다` 全部合并义项，共 3,668 张纯净一义一卡。
+            4. **题面更干净**：去掉内部质检徽标，后台静默执行干扰项质量校验。
+            5. **切题型不跳词**：背词中切换闪卡/四选一/挖空/听写/拼写始终保留当前词，已计分项可免费巩固不重复计数。
+            6. **讲义整句改「收藏句」**：单词收入自建词库，整句收入「短句 → 已收藏」，不再污染单词本。
+            7. **三级记忆说明 + 1 位小数统计**：统计页清晰说明「已过关 → 巩固中 → 已掌握」三级晋级规则，小进度如 `0.1%` 精确可见不被取整吞掉。
+            8. **移动端排版 + 视频播放增强**：修复顶栏换行与底栏徽标拥挤；系统课与每日一句新增**字幕开关（双语/仅韩语/盲听）**、**倍速记忆**与**断点续播**。
 
-            > 下载下方 `MomoKorean-v1.0.0.apk` 传到平板或手机点击即可安装。
-          files: MomoKorean-v1.0.0.apk
+            > 下载下方 `MomoKorean-v1.1.0.apk` 传到平板或手机点击即可安装。若曾安装 v1.0.0，请先在旧版「设置·同步」复制一次 `MOMO1:` 同步口令，卸载旧版后安装 v1.1.0 并粘贴口令即可无损恢复全部进度。
+          files: MomoKorean-v1.1.0.apk
           make_latest: true
 
   deploy-pages:

@@ -37,6 +37,14 @@ interface WordBankPageProps {
 
 const PAGE_SIZE = 80;
 
+function formatPct1(val: number, total: number): string {
+  if (total <= 0 || val <= 0) return '0.0%';
+  const raw = (val / total) * 100;
+  if (raw < 0.1) return '<0.1%';
+  if (val < total && raw >= 99.95) return '99.9%';
+  return `${raw.toFixed(1)}%`;
+}
+
 export const WordBankPage: React.FC<WordBankPageProps> = ({
   store,
   initialTab = 'books',
@@ -49,6 +57,10 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
   const {
     state,
     allVocab,
+    builtinVocabCount,
+    builtinBaseCount,
+    builtinTopik4Count,
+    customVocabCount,
     hardSet,
     doneSet,
     masteredSet,
@@ -65,7 +77,7 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
   } = store;
 
   const [tab, setTab] = useState<WordBankTab>(initialTab);
-  const [levelFilter, setLevelFilter] = useState<'all' | 'topik4' | 'base' | 'hanja' | 'senses'>('all');
+  const [levelFilter, setLevelFilter] = useState<'all' | 'topik4' | 'base' | 'hanja' | 'senses' | 'custom'>('all');
   const [errorTagFilter, setErrorTagFilter] = useState<'all' | ErrorTag>('all');
   const [textbookSeries, setTextbookSeries] = useState<'all' | 'std10' | 'topik4'>('all');
   const [search, setSearch] = useState('');
@@ -86,11 +98,6 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
   const [customHanja, setCustomHanja] = useState('');
   const [customCat, setCustomCat] = useState('自建词条');
 
-  const topik4Total = useMemo(
-    () => allVocab.filter((w) => w.level === 'TOPIK4').length,
-    [allVocab]
-  );
-  const baseTotal = allVocab.length - topik4Total;
   const hanjaTotal = useMemo(() => allVocab.filter((w) => Boolean(w.hanja)).length, [allVocab]);
   const sensesTotal = useMemo(
     () => allVocab.filter((w) => (w.senseTotal || 0) > 1).length,
@@ -110,10 +117,11 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
   const categories = useMemo(() => {
     const map = new Map<string, VocabItem[]>();
     for (const w of allVocab) {
-      if (levelFilter === 'topik4' && w.level !== 'TOPIK4') continue;
-      if (levelFilter === 'base' && w.level === 'TOPIK4') continue;
+      if (levelFilter === 'topik4' && (w.isCustom || w.level !== 'TOPIK4')) continue;
+      if (levelFilter === 'base' && (w.isCustom || w.level === 'TOPIK4')) continue;
       if (levelFilter === 'hanja' && !w.hanja) continue;
       if (levelFilter === 'senses' && !(w.senseTotal && w.senseTotal > 1)) continue;
+      if (levelFilter === 'custom' && !w.isCustom) continue;
       const list = map.get(w.category) || [];
       list.push(w);
       map.set(w.category, list);
@@ -217,10 +225,11 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
       base = masteredWords;
     } else {
       base = allVocab.filter((w) => {
-        if (levelFilter === 'topik4') return w.level === 'TOPIK4';
-        if (levelFilter === 'base') return w.level !== 'TOPIK4';
+        if (levelFilter === 'topik4') return !w.isCustom && w.level === 'TOPIK4';
+        if (levelFilter === 'base') return !w.isCustom && w.level !== 'TOPIK4';
         if (levelFilter === 'hanja') return Boolean(w.hanja);
         if (levelFilter === 'senses') return Boolean(w.senseTotal && w.senseTotal > 1);
+        if (levelFilter === 'custom') return Boolean(w.isCustom);
         return true;
       });
     }
@@ -265,7 +274,7 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
   };
 
   const showingDirectory =
-    (tab === 'books' && !selectedBook && !selectedUnit) ||
+    (tab === 'books' && !selectedBook && !selectedUnit && levelFilter !== 'custom') ||
     (tab === 'textbook' && !selectedUnit && !selectedBook);
 
   return (
@@ -277,7 +286,8 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
             选词与词库规划
           </h1>
           <p className="text-xs text-[#8F959E]">
-            共 {allVocab.length.toLocaleString()} 词（基础 {baseTotal} + TOPIK 4 {topik4Total}）· 点击任意词条查看例句与音变
+            内置 {builtinVocabCount.toLocaleString()} 词（基础 {builtinBaseCount} + TOPIK 4 {builtinTopik4Count}）
+            {customVocabCount > 0 ? ` · 自建 ${customVocabCount} 词` : ''} · 点击任意词条查看例句与音变
           </p>
         </div>
 
@@ -310,7 +320,7 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-[#1F2329] dark:text-white">
-              收录自定义韩语单词（自动加入生词本）
+              收录自定义韩语单词（存入自建词库，不混入错题本）
             </span>
             <button
               type="button"
@@ -390,10 +400,12 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
           }}
           placeholder={`搜索${
             tab === 'hard'
-              ? '生词本'
+              ? '错题本'
               : tab === 'mastered'
               ? '已掌握词汇'
-              : `全部 ${allVocab.length.toLocaleString()} 词`
+              : levelFilter === 'custom'
+              ? `自建词库 (${customVocabCount} 词)`
+              : `内置 ${builtinVocabCount.toLocaleString()} 词${customVocabCount > 0 ? ` + 自建 ${customVocabCount} 词` : ''}`
           }：韩语、中文释义、汉字词源...`}
           className="w-full rounded-xl border border-[#ECEFF2] bg-white py-2.5 pl-10 pr-9 text-sm shadow-card outline-none transition focus:border-momo-500 dark:border-[#28303A] dark:bg-[#1B2026] dark:text-white"
         />
@@ -435,15 +447,22 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
         ))}
       </div>
 
-      {/* Level / Hanja Filter Chips */}
+      {/* Level / Hanja / Custom Filter Chips */}
       {(tab === 'books' || tab === 'all') && !selectedBook && !selectedUnit && (
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
           {(
             [
-              { id: 'all', label: `全部词库 (${allVocab.length})` },
+              {
+                id: 'all',
+                label:
+                  customVocabCount > 0
+                    ? `全部 (${builtinVocabCount}+${customVocabCount})`
+                    : `内置词库 (${builtinVocabCount})`,
+              },
+              { id: 'custom', label: `自建词 (${customVocabCount})` },
               { id: 'senses', label: `多义独立卡 (${sensesTotal})` },
-              { id: 'base', label: `核心基础 (${baseTotal})` },
-              { id: 'topik4', label: `TOPIK 4 (${topik4Total})` },
+              { id: 'base', label: `核心基础 (${builtinBaseCount})` },
+              { id: 'topik4', label: `TOPIK 4 (${builtinTopik4Count})` },
               { id: 'hanja', label: `仅汉字词 (${hanjaTotal})` },
             ] as const
           ).map((f) => (
@@ -493,15 +512,10 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
       )}
 
       {/* ==================== VIEW 1: THEMATIC WORDBOOKS ==================== */}
-      {tab === 'books' && !selectedBook && !selectedUnit ? (
+      {tab === 'books' && !selectedBook && !selectedUnit && levelFilter !== 'custom' ? (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {categories.map((cat) => {
-            const pct =
-              cat.total > 0
-                ? cat.learned > 0
-                  ? Math.max(1, Math.round((cat.learned / cat.total) * 100))
-                  : 0
-                : 0;
+            const pctLabel = formatPct1(cat.learned, cat.total);
             const masteredPct = cat.total > 0 ? (cat.mastered / cat.total) * 100 : 0;
             const studiedPct = cat.total > 0 ? (cat.studied / cat.total) * 100 : 0;
             return (
@@ -529,7 +543,7 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
                     <p className="mt-1 text-xs text-[#8F959E]">
                       已学 {cat.learned}/{cat.total} 词
                       {cat.mastered > 0 ? ` · 已掌握 ${cat.mastered}` : ''}
-                      {cat.hard > 0 ? ` · 生词 ${cat.hard}` : ''}
+                      {cat.hard > 0 ? ` · 错题 ${cat.hard}` : ''}
                     </p>
                   </div>
                   <button
@@ -564,7 +578,7 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
                     />
                   </div>
                   <span className="text-[11px] font-medium tabular-nums text-[#8F959E]">
-                    {pct}%
+                    {pctLabel}
                   </span>
                 </div>
               </div>
@@ -575,8 +589,7 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
         /* ==================== VIEW 2: TEXTBOOK LESSON UNITS ==================== */
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {textbookCards.map(({ unit, words, total, mastered, studied, learned, remaining }) => {
-            const pct =
-              total > 0 ? (learned > 0 ? Math.max(1, Math.round((learned / total) * 100)) : 0) : 0;
+            const pctLabel = formatPct1(learned, total);
             const masteredPct = total > 0 ? (mastered / total) * 100 : 0;
             const studiedPct = total > 0 ? (studied / total) * 100 : 0;
             return (
@@ -601,7 +614,7 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
                       {unit.unitNumber}
                     </span>
                     <span className="text-[11px] font-semibold tabular-nums text-[#8F959E]">
-                      已学 {learned}/{total} 词 · {pct}%
+                      已学 {learned}/{total} 词 · {pctLabel}
                     </span>
                   </div>
                   <h3 className="text-sm font-bold text-[#1F2329] dark:text-white leading-snug">
@@ -748,14 +761,45 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
               </div>
             )}
 
+            {levelFilter === 'custom' && (tab === 'books' || tab === 'all') && !selectedBook && !selectedUnit && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-3.5 shadow-card border border-momo-200/80 dark:border-momo-900/50 dark:bg-[#1B2026]">
+                <div className="text-xs text-[#646A73] dark:text-[#9AA3AE]">
+                  自建词库共 <strong className="text-momo-600 dark:text-momo-400">{customVocabCount}</strong> 词（与内置 {builtinVocabCount.toLocaleString()} 词和错题本严格分离）
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={filteredList.length === 0}
+                    onClick={() =>
+                      addWordsToTodayPlan(
+                        filteredList.slice(0, 30).map((w) => getWordKey(w)),
+                        '自建词库'
+                      )
+                    }
+                    className="rounded-xl border border-[#DCE1E8] px-3 py-1.5 text-xs font-semibold text-[#374151] hover:border-momo-400 hover:text-momo-600 disabled:opacity-40 dark:border-[#2C3540] dark:text-[#CBD5E1]"
+                  >
+                    + 加入今日计划
+                  </button>
+                  <button
+                    type="button"
+                    disabled={filteredList.length === 0}
+                    onClick={() => onStartCustomWords(filteredList, `自建词库专练 (${filteredList.length})`)}
+                    className="rounded-xl bg-momo-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-momo-600 disabled:opacity-40"
+                  >
+                    专练自建词
+                  </button>
+                </div>
+              </div>
+            )}
+
             {tab === 'hard' && !selectedBook && !selectedUnit && (
               <div className="rounded-2xl bg-white p-3.5 shadow-card border border-[#ECEFF2] space-y-3 dark:border-[#28303A] dark:bg-[#1B2026]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs text-[#646A73] dark:text-[#9AA3AE]">
-                    生词/错题本共 <strong className="text-rose-500">{state.hard.length}</strong> 个
+                    错题本共 <strong className="text-rose-500">{state.hard.length}</strong> 个
                     {errorTagFilter !== 'all' || search.trim()
                       ? ` · 当前筛选命中 ${filteredList.length} 个`
-                      : '，带错因标签自动优先回流今日复习队列'}
+                      : '（仅记录答错/模糊/忘记的词；主动收录的新词在「自建词」中查看）'}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
@@ -858,7 +902,7 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
                 ) : tab === 'hard' ? (
                   <>
                     <p className="text-sm font-medium text-[#646A73] dark:text-[#9AA3AE]">
-                      当前生词本是空的！背词时点击「模糊 / 忘记」或手动收藏的单词会自动进入这里。
+                      当前错题本是空的！背词时答错或点击「模糊 / 忘记」的词会自动归类错因并回流到这里。
                     </p>
                     <button
                       type="button"
@@ -869,6 +913,10 @@ export const WordBankPage: React.FC<WordBankPageProps> = ({
                       一键导入 16 个推荐入门起步词（可选）
                     </button>
                   </>
+                ) : levelFilter === 'custom' ? (
+                  <p className="text-sm font-medium text-[#646A73] dark:text-[#9AA3AE]">
+                    还没有自建词条。点击右上角「添加新词」或在讲义精读中点「+ 收词」，都会保存在这里（不污染错题本）。
+                  </p>
                 ) : tab === 'mastered' ? (
                   <p className="text-sm font-medium text-[#646A73] dark:text-[#9AA3AE]">
                     还没有已掌握的单词，快去首页开始背词打卡吧

@@ -47,7 +47,18 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
   canInstallPwa,
   onInstallPwa,
 }) => {
-  const { state, allVocab, hardSet, masteredSet, exportBackup, showToast } = store;
+  const {
+    state,
+    allVocab,
+    builtinVocabCount,
+    builtinBaseCount,
+    builtinTopik4Count,
+    customVocabCount,
+    hardSet,
+    masteredSet,
+    exportBackup,
+    showToast,
+  } = store;
   const [scope, setScope] = useState<VocabScope>('all');
 
   const allCategories = useMemo(() => {
@@ -91,9 +102,6 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
   }, [scope, allVocab, hardSet, masteredSet]);
 
   if (!open) return null;
-
-  const topik4Count = allVocab.filter((w) => w.level === 'TOPIK4').length;
-  const baseCount = allVocab.filter((w) => w.level !== 'TOPIK4' && !w.isCustom).length;
 
   const ensureNotEmpty = () => {
     if (selectedWords.length === 0) {
@@ -153,10 +161,12 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
               onChange={(e) => setScope(e.target.value as VocabScope)}
               className="w-full rounded-xl border border-[#DCE1E8] bg-white px-3 py-2 text-xs font-semibold text-[#1F2329] outline-none focus:border-momo-500 dark:border-[#2C3540] dark:bg-[#1B2026] dark:text-white"
             >
-              <option value="all">全部词库（{allVocab.length} 词 · 零重复）</option>
-              <option value="topik4">TOPIK 4 进阶核心词库（{topik4Count} 词）</option>
-              <option value="base">基础高频核心词库（{baseCount} 词）</option>
-              <option value="hard">我的生词本（{state.hard.length} 词）</option>
+              <option value="all">
+                全部词库（内置 {builtinVocabCount} 词{customVocabCount > 0 ? ` + 自建 ${customVocabCount} 词` : ''}）
+              </option>
+              <option value="topik4">TOPIK 4 进阶核心词库（{builtinTopik4Count} 词）</option>
+              <option value="base">基础高频核心词库（{builtinBaseCount} 词）</option>
+              <option value="hard">我的错题本（{state.hard.length} 词）</option>
               <option value="mastered">已掌握词汇（{state.mastered.length} 词）</option>
               <optgroup label="按具体分类导出">
                 {allCategories.map((c) => (
